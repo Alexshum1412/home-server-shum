@@ -33,7 +33,7 @@ test.describe('the comics reader', () => {
       await page.keyboard.press('Escape');
       await expect(reader).toHaveCount(0);
       // the place is remembered on this device
-      await expect(page.getByText(/стр\. 2/)).toBeVisible();
+      await expect(page.getByRole('button', { name: /Продолжить: Тестовый том, стр\. 2/ })).toBeVisible();
     } finally {
       await page.request.post('/api/admin/features', { data: { id: 'comics', enabled: false } });
     }

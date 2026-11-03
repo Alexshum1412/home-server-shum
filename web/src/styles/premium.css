@@ -502,3 +502,98 @@ h3 {
   padding: var(--sp-8) var(--sp-4) calc(var(--sp-12) + env(safe-area-inset-bottom));
   color: #a6b3c4;
 }
+
+/* --- Order on every screen: one rhythm of controls, nothing wider than the screen ---------------------------------- */
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.segmented__item {
+  flex: 1 1 auto;
+}
+
+.section-tabs {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.section-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* Section titles and the text under them: one size everywhere. */
+.section-title,
+.page > .page-section > h2 {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.page-header__lead,
+.section-lead {
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.meta {
+  line-height: 1.45;
+}
+
+/* Rows of actions under a file, a program, a task: small, in one line, the same height. */
+.files__actions .button,
+.server-program__actions .button {
+  min-height: 2.5rem;
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-sm);
+}
+
+.files__item {
+  border-color: var(--hairline);
+  background: var(--surface-2-bg);
+}
+
+.server-program {
+  border-color: var(--hairline);
+  background: var(--surface-2-bg);
+}
+
+@media (max-width: 560px) {
+  /* buttons in a row share the width evenly instead of a ragged last line */
+  .action-row > .button,
+  .action-row > a.button,
+  .action-row > label.button {
+    flex: 1 1 auto;
+  }
+
+  .segmented__item {
+    flex: 1 1 40%;
+    padding: 0 var(--sp-2);
+  }
+
+  .server-program__actions,
+  .files__actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--sp-1);
+  }
+
+  .server-program__actions .button,
+  .files__actions .button {
+    flex-direction: column;
+    gap: 0.15rem;
+    min-height: 3rem;
+    padding: var(--sp-1);
+    font-size: var(--fs-xs);
+    white-space: normal;
+  }
+
+  .page-header__title {
+    font-size: 1.6rem;
+  }
+
+  .page > .page-section {
+    padding: var(--sp-4) var(--sp-3);
+  }
+}

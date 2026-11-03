@@ -237,8 +237,7 @@ function EngineNote(props: { engine: TorrentEngineView }) {
     <p class="banner banner--info" role="status">
       <TriangleAlert size={20} aria-hidden="true" />
       <span>
-        <strong>Торренты сейчас недоступны.</strong> {props.engine.message} {props.engine.hint ?? ''}{' '}
-        Скачивание по обычной ссылке работает.
+        <strong>Торренты сейчас недоступны.</strong> {props.engine.message} {props.engine.hint ?? ''}
       </span>
     </p>
   );
@@ -614,8 +613,10 @@ export function DownloadsPage() {
           </h2>
           {data.data.limits.freeBytes !== null ? (
             <p class="section-lead">
-              Свободно на диске сервера: {formatBytes(data.data.limits.freeBytes)}. Одна загрузка — не больше{' '}
-              {formatBytes(data.data.limits.maxFileBytes)}.
+              Свободно на диске сервера: {formatBytes(data.data.limits.freeBytes)}.
+              {data.data.limits.maxFileBytes < 1e15
+                ? ` Одна загрузка — не больше ${formatBytes(data.data.limits.maxFileBytes)}.`
+                : ''}
             </p>
           ) : null}
           {tasks.length === 0 ? (
