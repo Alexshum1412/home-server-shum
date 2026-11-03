@@ -6,6 +6,14 @@ import { mainNav } from './helpers.ts';
 test.describe.configure({ mode: 'serial' });
 
 async function signInWithForm(page: import('@playwright/test').Page, username: string, password: string) {
+  // the walk through the portal is not what these tests are about
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('fs-tour-seen-v1', '1');
+    } catch {
+      // no storage: the walk is simply offered
+    }
+  });
   await page.goto('/login');
   await page.getByLabel('Имя пользователя').fill(username);
   await page.getByLabel('Пароль', { exact: true }).fill(password);
@@ -56,6 +64,8 @@ test('a family member changes the own password in «Мой профиль»', as
 
   await signInWithForm(page, user.username, user.password);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(user.displayName);
+  // the questions of the first sign-in are not what this test is about
+  await page.request.post('/api/profile', { data: { onboarded: true } });
   await page.goto('/account');
   await expect(page.getByRole('heading', { level: 1, name: 'Мой профиль' })).toBeVisible();
 
