@@ -9,7 +9,7 @@ test.describe('the new menu, the first sign-in and the tour', () => {
     await signIn(page, 'admin', '/notes');
     const names = await mainNav(page).getByRole('link').allTextContents();
     // a counter of new notifications may stand in front of the name (« 3 новых»): the name is what follows
-    expect(names.map((name) => name.replace(/^d+s+новS*/, '').trim())).toEqual([
+    expect(names.map((name) => name.replace(/^\d+\s+нов\S*/, '').trim())).toEqual([
       'Главная',
       'Чат',
       'Уведомления',
