@@ -36,7 +36,7 @@ export interface FileRouteDeps {
   onOpen?: (loc: Location, username: string) => void;
 }
 
-const rootSchema = z.enum(['files', 'photos']);
+const rootSchema = z.enum(['files', 'photos', 'media', 'comics']);
 const locSchema = z.object({
   space: z.enum(['personal', 'shared']),
   path: z.string().max(400).default(''),
@@ -85,7 +85,12 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRouteDeps): v
     loc: Location,
     name: string,
   ) {
-    const where = `${loc.root === 'photos' ? 'Фото' : 'Файлы'}, ${loc.space === 'shared' ? 'общее' : 'личное'}`;
+    const where =
+      loc.root === 'media'
+        ? 'Медиатека'
+        : loc.root === 'comics'
+          ? 'Комиксы'
+          : `${loc.root === 'photos' ? 'Фото' : 'Файлы'}, ${loc.space === 'shared' ? 'общее' : 'личное'}`;
     await audit.write({
       action,
       actor: currentUser(request).username,

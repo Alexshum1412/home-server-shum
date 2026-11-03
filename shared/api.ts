@@ -525,7 +525,14 @@ export type DownloadState = 'queued' | 'downloading' | 'paused' | 'completed' | 
 export type DownloadKind = 'link' | 'torrent';
 
 /** Where a finished download is put. */
-export type DownloadDestination = 'personal' | 'movies' | 'series' | 'cartoons' | 'music';
+export type DownloadDestination =
+  | 'personal'
+  | 'movies'
+  | 'series'
+  | 'cartoons'
+  | 'music'
+  | 'books'
+  | 'comics';
 
 export interface DownloadTaskView {
   id: string;
@@ -600,7 +607,7 @@ export interface DownloadCheckResponse {
   /** Torrent: the number of files and the size that will really be downloaded. */
   willDownload: { files: number; sizeBytes: number } | null;
   /** The places the person may choose for the result. */
-  destinations: Array<{ id: DownloadDestination; label: string }>;
+  destinations: Array<{ id: DownloadDestination; label: string; what?: string }>;
 }
 
 /** The state of the torrent client on this PC, in plain words. */
@@ -616,7 +623,7 @@ export interface TorrentEngineView {
 // ---------------------------------------------------------------------------
 
 /** `files` — documents and any files; `photos` — the photo and video library. */
-export type StorageRoot = 'files' | 'photos';
+export type StorageRoot = 'files' | 'photos' | 'media' | 'comics';
 /** `personal` — only the signed-in user (nobody else, not even an admin); `shared` — the family. */
 export type StorageSpace = 'personal' | 'shared';
 

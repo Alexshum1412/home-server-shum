@@ -15,7 +15,9 @@ test.describe('the comics reader', () => {
     try {
       await page.goto('/comics');
       await expect(page.getByRole('heading', { level: 1, name: /Комиксы/ })).toBeVisible();
-      await page.getByRole('button', { name: /Тестовый том/ }).click();
+      // the catalogue shows titles (folders); a title shows its chapters
+      await page.getByRole('button', { name: /Серия/ }).click();
+      await page.getByRole('button', { name: 'Читать с начала' }).click();
       const reader = page.getByRole('dialog', { name: /Чтение: Тестовый том/ });
       await expect(reader).toBeVisible();
       const picture = reader.getByRole('img', { name: 'Страница 1 из 2' });
@@ -23,6 +25,8 @@ test.describe('the comics reader', () => {
       await expect
         .poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth))
         .toBeGreaterThan(0);
+      // a ribbon by default (as manhwa are read); one page at a time on request
+      await reader.getByRole('button', { name: 'Листать по одной странице' }).click();
       await reader.getByRole('button', { name: 'Следующая страница' }).click();
       await expect(reader.getByRole('img', { name: 'Страница 2 из 2' })).toBeVisible();
       await expect(reader.getByRole('button', { name: 'Следующая страница' })).toBeDisabled();

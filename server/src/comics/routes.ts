@@ -56,6 +56,8 @@ export async function listComics(dir: string): Promise<ComicBook[]> {
   async function walk(current: string, depth: number): Promise<void> {
     const items = await readdir(current, { withFileTypes: true }).catch(() => []);
     for (const item of items) {
+      // the trash and unfinished uploads of the «Файлы» page live in dot folders: not titles
+      if (item.name.startsWith('.')) continue;
       const full = path.join(current, item.name);
       if (item.isDirectory()) {
         if (depth < 3) await walk(full, depth + 1);

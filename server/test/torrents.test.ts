@@ -345,7 +345,15 @@ describe('checking a torrent', () => {
       ['Субтитры/ru.srt', false],
     ]);
     expect(body.willDownload).toEqual({ files: 3, sizeBytes: 10020 });
-    expect(body.destinations.map((d) => d.id)).toEqual(['personal', 'movies', 'series', 'cartoons', 'music']);
+    expect(body.destinations.map((d) => d.id)).toEqual([
+      'personal',
+      'movies',
+      'series',
+      'cartoons',
+      'music',
+      'books',
+      'comics',
+    ]);
   });
 
   it('refuses a torrent of programs only, and a damaged or v2-only file', async () => {

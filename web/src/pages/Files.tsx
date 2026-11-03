@@ -13,7 +13,7 @@ import {
   Upload,
 } from 'lucide-preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import type { FileEntry, FileListResponse, StorageSpace } from '../../../shared/api.ts';
+import type { FileEntry, FileListResponse, StorageRoot, StorageSpace } from '../../../shared/api.ts';
 import { apiPost, NO_CONNECTION, toFailure } from '../api.ts';
 import { ErrorState } from '../components/ErrorState.tsx';
 import { FileViewer, viewKindOf } from '../components/FileViewer.tsx';
@@ -32,14 +32,49 @@ import { storageQuery } from '../lib/upload.ts';
 import { useUploader } from '../lib/useUploader.ts';
 import { navigate, useLocation } from '../router.ts';
 
-const SPACES: ReadonlyArray<{ id: StorageSpace; label: string; lead: string }> = [
-  { id: 'personal', label: 'Личное', lead: 'Видите только вы. Здесь же папка «Загрузки».' },
-  { id: 'shared', label: 'Общее', lead: 'Видит вся семья: документы, сканы, учебные материалы.' },
+type Place = 'personal' | 'shared' | 'media' | 'comics';
+
+/** Four places on one page: the person's own files, the family's, the media library and the comics. */
+const PLACES: ReadonlyArray<{
+  id: Place;
+  root: StorageRoot;
+  space: StorageSpace;
+  label: string;
+  lead: string;
+}> = [
+  {
+    id: 'personal',
+    root: 'files',
+    space: 'personal',
+    label: 'Личное',
+    lead: 'Видите только вы. Здесь же папка «Загрузки».',
+  },
+  {
+    id: 'shared',
+    root: 'files',
+    space: 'shared',
+    label: 'Общее',
+    lead: 'Видит вся семья: документы, сканы, учебные материалы.',
+  },
+  {
+    id: 'media',
+    root: 'media',
+    space: 'shared',
+    label: 'Медиатека',
+    lead: 'Фильмы, сериалы, мультфильмы, музыка и книги всей семьи: что положено сюда, появится в кинотеатре и в медиатеке. Кладите фильм в папку «Фильмы», сериал — в «Сериалы» и так далее.',
+  },
+  {
+    id: 'comics',
+    root: 'comics',
+    space: 'shared',
+    label: 'Комиксы',
+    lead: 'Комиксы, манга и манхва (.cbz, .zip, .pdf). Одна папка — один тайтл, файлы в ней — главы или тома; читаются в «Медиа» → «Комиксы».',
+  },
 ];
 
 /** The folder is part of the address, so Back goes up one level and a folder can be bookmarked. */
-function folderAddress(space: StorageSpace, path: string): string {
-  return withQuery('/files', { space: space === 'shared' ? 'shared' : '', path });
+function folderAddress(place: Place, path: string): string {
+  return withQuery('/files', { space: place === 'personal' ? '' : place, path });
 }
 
 const things = (n: number) => {
@@ -53,7 +88,10 @@ const things = (n: number) => {
 export function FilesPage() {
   const ids = useId();
   const { search } = useLocation();
-  const space: StorageSpace = readParam(search, 'space') === 'shared' ? 'shared' : 'personal';
+  const place: Place =
+    (['shared', 'media', 'comics'] as const).find((id) => id === readParam(search, 'space')) ?? 'personal';
+  const current = PLACES.find((p) => p.id === place) ?? PLACES[0]!;
+  const { root, space } = current;
   const path = readParam(search, 'path')
     .replace(/\\/g, '/')
     .replace(/^\/+|\/+$/g, '');
@@ -67,10 +105,10 @@ export function FilesPage() {
   const heading = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
   const data = useResource<FileListResponse>(
-    `/api/storage/files/list?${storageQuery({ root: 'files', space, path })}`,
+    `/api/storage/${root}/list?${storageQuery({ root, space, path })}`,
   );
   const { uploader, snapshot } = useUploader({
-    root: 'files',
+    root,
     space,
     strip: false,
     checkDuplicates: false,
@@ -88,7 +126,7 @@ export function FilesPage() {
       return;
     }
     heading.current?.focus({ preventScroll: true });
-  }, [space, path]);
+  }, [place, path]);
 
   // When a batch ends the list is read again.
   const wasRunning = useRef(false);
@@ -98,8 +136,7 @@ export function FilesPage() {
   }, [snapshot.running]);
 
   const crumbs = path === '' ? [] : path.split('/');
-  const target = { root: 'files' as const, space, path };
-  const current = SPACES.find((s) => s.id === space) ?? SPACES[0];
+  const target = { root, space, path };
   const folderTitle = crumbs.length > 0 ? (crumbs[crumbs.length - 1] ?? '') : (current?.label ?? '');
   const entries = data.data?.entries ?? [];
   const picked = entries.filter((entry) => selected.includes(entry.name));
@@ -122,7 +159,7 @@ export function FilesPage() {
     const name = window.prompt('Имя новой папки');
     if (!name?.trim()) return;
     try {
-      await apiPost('/api/storage/files/mkdir', { space, path, name: name.trim() });
+      await apiPost(`/api/storage/${root}/mkdir`, { space, path, name: name.trim() });
       toast.showOk(`Папка «${name.trim()}» создана.`);
       data.reload();
     } catch (err) {
@@ -134,7 +171,7 @@ export function FilesPage() {
     const name = window.prompt('Новое имя', entry.name);
     if (!name?.trim() || name.trim() === entry.name) return;
     try {
-      await apiPost('/api/storage/files/rename', {
+      await apiPost(`/api/storage/${root}/rename`, {
         space,
         path: joinPath(path, entry.name),
         name: name.trim(),
@@ -162,7 +199,7 @@ export function FilesPage() {
     const problems: string[] = [];
     for (const entry of what) {
       try {
-        await apiPost('/api/storage/files/trash', { space, path: joinPath(path, entry.name) });
+        await apiPost(`/api/storage/${root}/trash`, { space, path: joinPath(path, entry.name) });
         done += 1;
       } catch (err) {
         const failure = toFailure(err);
@@ -189,7 +226,7 @@ export function FilesPage() {
     const problems: string[] = [];
     for (const name of moving) {
       try {
-        await apiPost('/api/storage/files/move', { space, path: joinPath(path, name), to: toFolder });
+        await apiPost(`/api/storage/${root}/move`, { space, path: joinPath(path, name), to: toFolder });
         done += 1;
       } catch (err) {
         const failure = toFailure(err);
@@ -211,7 +248,7 @@ export function FilesPage() {
   }
 
   const fileUrl = (entry: FileEntry, inline: boolean) =>
-    `/api/storage/files/file?${storageQuery(target, { path: joinPath(path, entry.name) })}${inline ? '&inline=1' : ''}`;
+    `/api/storage/${root}/file?${storageQuery(target, { path: joinPath(path, entry.name) })}${inline ? '&inline=1' : ''}`;
 
   const toggle = (name: string) =>
     setSelected((all) => (all.includes(name) ? all.filter((one) => one !== name) : [...all, name]));
@@ -274,7 +311,7 @@ export function FilesPage() {
                       <button
                         type="button"
                         class="files__name files__name--dir"
-                        onClick={() => navigate(folderAddress(space, joinPath(path, entry.name)))}
+                        onClick={() => navigate(folderAddress(place, joinPath(path, entry.name)))}
                       >
                         <Folder size={20} aria-hidden="true" />
                         <span>{entry.name}</span>
@@ -344,12 +381,12 @@ export function FilesPage() {
       />
       <fieldset class="segmented">
         <legend class="visually-hidden">Чьи файлы</legend>
-        {SPACES.map((s) => (
+        {PLACES.map((s) => (
           <button
             key={s.id}
             type="button"
             class="segmented__item"
-            aria-pressed={space === s.id}
+            aria-pressed={place === s.id}
             onClick={() => navigate(folderAddress(s.id, ''), { replace: true })}
           >
             {s.label}
@@ -363,7 +400,7 @@ export function FilesPage() {
           <button
             type="button"
             class="crumbs__item"
-            onClick={() => navigate(folderAddress(space, ''))}
+            onClick={() => navigate(folderAddress(place, ''))}
             aria-current={path === '' ? 'page' : undefined}
           >
             {current?.label}
@@ -375,7 +412,7 @@ export function FilesPage() {
                 type="button"
                 class="crumbs__item"
                 aria-current={i === crumbs.length - 1 ? 'page' : undefined}
-                onClick={() => navigate(folderAddress(space, crumbs.slice(0, i + 1).join('/')))}
+                onClick={() => navigate(folderAddress(place, crumbs.slice(0, i + 1).join('/')))}
               >
                 {part}
               </button>
@@ -446,7 +483,7 @@ export function FilesPage() {
       ) : null}
       {moving ? (
         <MoveDialog
-          root="files"
+          root={root}
           space={space}
           names={moving}
           fromPath={path}
@@ -457,7 +494,7 @@ export function FilesPage() {
       ) : null}
       {trashOpen ? (
         <TrashDialog
-          root="files"
+          root={root}
           space={space}
           onClose={() => setTrashOpen(false)}
           onRestored={(message) => {

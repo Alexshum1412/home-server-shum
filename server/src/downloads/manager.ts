@@ -9,10 +9,11 @@ import https from 'node:https';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { DownloadState, DownloadTaskView } from '../../../shared/api.ts';
+import type { DownloadDestination, DownloadState, DownloadTaskView } from '../../../shared/api.ts';
 import { BLOCKED_TYPE_MESSAGE, isBlockedName, sanitizeName, uniqueName } from '../files/names.ts';
 import { readJsonFile, writeJsonAtomic } from '../lib/json-store.ts';
 import { type Clock, isoNow } from '../lib/time.ts';
+import { DESTINATIONS, DOWNLOADS_FOLDER, destinationDir } from './destinations.ts';
 import {
   BLOCKED_MESSAGE,
   BlockedAddressError,
@@ -21,7 +22,8 @@ import {
   isPublicAddress,
 } from './net-guard.ts';
 
-export const DOWNLOADS_FOLDER = 'Загрузки';
+export { DOWNLOADS_FOLDER };
+
 const MAX_REDIRECTS = 5;
 const CONNECT_TIMEOUT_MS = 20_000;
 const IDLE_TIMEOUT_MS = 60_000;
@@ -32,8 +34,10 @@ export const MAX_TASKS_PER_USER = 20;
 /** What is kept on disk; the view adds what is the same for every link download (kind, folder label). */
 export interface StoredTask
   extends Omit<DownloadTaskView, 'kind' | 'torrent' | 'destinationLabel' | 'inLibrary'> {
-  /** Final file path once completed (inside the owner's folder). */
+  /** Final file path once completed (inside the chosen folder). */
   filePath: string | null;
+  /** Where it goes; missing in records made before the choice existed (= the owner's «Загрузки»). */
+  destination?: DownloadDestination;
   etag: string | null;
   lastModified: string | null;
 }
@@ -69,6 +73,9 @@ export interface DownloadManagerOptions {
   dataDir: string;
   /** Root of the family files; downloads go to <root>\users\<login>\Загрузки. */
   filesRoot: string;
+  /** The family media library and the comics folder: the other places a download may go. */
+  mediaRoot?: string;
+  comicsRoot?: string | null;
   maxFileBytes: number;
   minFreeBytes: number;
   maxActive?: number;
@@ -178,6 +185,18 @@ export function createDownloadManager(options: DownloadManagerOptions) {
 
   const now = () => options.clock().getTime();
   const userDir = (owner: string) => path.join(options.filesRoot, 'users', owner, DOWNLOADS_FOLDER);
+  const dirOf = (task: { owner: string; destination?: DownloadDestination }) =>
+    task.destination && task.destination !== 'personal' && options.mediaRoot
+      ? destinationDir(
+          {
+            filesRoot: options.filesRoot,
+            mediaRoot: options.mediaRoot,
+            comicsRoot: options.comicsRoot ?? null,
+          },
+          task.owner,
+          task.destination,
+        )
+      : userDir(task.owner);
 
   function save(): Promise<void> {
     if (saveTimer) {
@@ -319,12 +338,16 @@ export function createDownloadManager(options: DownloadManagerOptions) {
       ...view,
       kind: 'link',
       torrent: null,
-      destinationLabel: 'Файлы → Личное → Загрузки',
-      inLibrary: false,
+      destinationLabel: DESTINATIONS[task.destination ?? 'personal'].label,
+      inLibrary: (task.destination ?? 'personal') !== 'personal' && task.state === 'completed',
     };
   }
 
-  async function add(owner: string, checkId: string): Promise<DownloadTaskView> {
+  async function add(
+    owner: string,
+    checkId: string,
+    destination: DownloadDestination = 'personal',
+  ): Promise<DownloadTaskView> {
     const check = checks.get(checkId);
     if (!check || check.owner !== owner || check.expiresAt < now()) {
       throw new DownloadError(
@@ -347,7 +370,7 @@ export function createDownloadManager(options: DownloadManagerOptions) {
         `Не больше ${MAX_TASKS_PER_USER} загрузок в очереди одновременно.`,
       );
     }
-    const dir = userDir(owner);
+    const dir = dirOf({ owner, destination });
     try {
       await fsp.mkdir(dir, { recursive: true });
     } catch (error) {
@@ -384,6 +407,7 @@ export function createDownloadManager(options: DownloadManagerOptions) {
       filePath: null,
       etag: check.etag,
       lastModified: check.lastModified,
+      destination,
     };
     tasks.push(task);
     await save();
@@ -393,7 +417,7 @@ export function createDownloadManager(options: DownloadManagerOptions) {
   }
 
   function partPath(task: StoredTask): string {
-    return path.join(userDir(task.owner), `.${task.id}.part`);
+    return path.join(dirOf(task), `.${task.id}.part`);
   }
 
   function schedule(): void {
@@ -433,7 +457,7 @@ export function createDownloadManager(options: DownloadManagerOptions) {
   }
 
   async function run(task: StoredTask, entry: Running): Promise<void> {
-    const dir = userDir(task.owner);
+    const dir = dirOf(task);
     await fsp.mkdir(dir, { recursive: true });
     const part = partPath(task);
     let have = 0;

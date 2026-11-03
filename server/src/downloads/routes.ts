@@ -12,6 +12,7 @@ import { hasPermission } from '../auth/users.ts';
 import type { Config } from '../config.ts';
 import { sendError } from '../lib/http.ts';
 import type { Clock } from '../lib/time.ts';
+import { destinationOptions } from './destinations.ts';
 import { DownloadError, type DownloadManager, statfsFree } from './manager.ts';
 import type { TorrentManager } from './torrents.ts';
 
@@ -29,7 +30,9 @@ const NO_RIGHT =
 const checkSchema = z.object({ url: z.string().min(1).max(4096) });
 const addSchema = z.object({
   checkId: z.string().uuid(),
-  destination: z.enum(['personal', 'movies', 'series', 'cartoons', 'music']).default('personal'),
+  destination: z
+    .enum(['personal', 'movies', 'series', 'cartoons', 'music', 'books', 'comics'])
+    .default('personal'),
 });
 const ID_RE = /^([0-9a-f-]{36}|t-[0-9a-f]{40})$/;
 const TORRENT_FILE_MAX = 4 * 1024 * 1024;
@@ -120,7 +123,7 @@ export function registerDownloadRoutes(app: FastifyInstance, deps: DownloadRoute
         error: null,
         files: [],
         willDownload: null,
-        destinations: [{ id: 'personal', label: 'Файлы → Личное → Загрузки' }],
+        destinations: destinationOptions(),
       };
       return body;
     } catch (error) {
@@ -169,7 +172,7 @@ export function registerDownloadRoutes(app: FastifyInstance, deps: DownloadRoute
       if (torrents.isTorrentCheck(parsed.data.checkId)) {
         return await torrents.add(owner, parsed.data.checkId, parsed.data.destination as DownloadDestination);
       }
-      return await downloads.add(owner, parsed.data.checkId);
+      return await downloads.add(owner, parsed.data.checkId, parsed.data.destination as DownloadDestination);
     } catch (error) {
       return fail(reply, error);
     }

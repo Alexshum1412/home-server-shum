@@ -114,3 +114,13 @@ describe('comics routes', () => {
     await app.close();
   });
 });
+
+describe('where a download goes', () => {
+  it('books into the library, comics into the reader, the rest into the person’s own folder', async () => {
+    const { destinationDir } = await import('../src/downloads/destinations.ts');
+    const roots = { filesRoot: 'C:F', mediaRoot: 'D:M', comicsRoot: 'D:C' };
+    expect(destinationDir(roots, 'mama', 'books')).toBe(path.join('D:M', 'Книги'));
+    expect(destinationDir(roots, 'mama', 'comics')).toBe('D:C');
+    expect(destinationDir(roots, 'mama', 'personal')).toBe(path.join('C:F', 'users', 'mama', 'Загрузки'));
+  });
+});

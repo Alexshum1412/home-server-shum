@@ -250,7 +250,19 @@ const DESTINATION_HINT: Record<DownloadDestination, string> = {
   series: 'увидит вся семья в кинотеатре',
   cartoons: 'увидит вся семья в кинотеатре',
   music: 'увидит вся семья в кинотеатре',
+  books: 'книги и аудиокниги для всей семьи',
+  comics: 'откроется в читалке «Комиксы» прямо в портале',
 };
+
+/** A first guess of what the file is, from its name: the person still chooses before anything starts. */
+export function guessDestination(fileName: string): DownloadDestination {
+  const ext = fileName.toLowerCase().split('.').pop() ?? '';
+  if (['cbz', 'cbr', 'cb7'].includes(ext)) return 'comics';
+  if (['epub', 'fb2', 'mobi', 'azw3', 'djvu', 'm4b'].includes(ext)) return 'books';
+  if (['mp3', 'flac', 'ogg', 'opus', 'm4a', 'wav', 'aac'].includes(ext)) return 'music';
+  if (['mkv', 'mp4', 'avi', 'mov', 'webm', 'm4v', 'ts'].includes(ext)) return 'movies';
+  return 'personal';
+}
 
 function AddForm(props: { onAdded: () => void; folderLabel: string; engine: TorrentEngineView }) {
   const id = useId();
@@ -309,7 +321,7 @@ function AddForm(props: { onAdded: () => void; folderLabel: string; engine: Torr
   }, [check]);
 
   function accept(result: DownloadCheckResponse) {
-    setDestination('personal');
+    setDestination(result.kind === 'link' ? guessDestination(result.fileName) : 'personal');
     if (result.status === 'failed') {
       setCheck(null);
       setError(result.error ?? 'Раздача не прошла проверку.');
@@ -514,22 +526,6 @@ function AddForm(props: { onAdded: () => void; folderLabel: string; engine: Torr
                   ))}
                 </ul>
               </details>
-              <fieldset class="user-form__group">
-                <legend class="field__label">Куда сохранить</legend>
-                {check.destinations.map((option) => (
-                  <label key={option.id} class="check">
-                    <input
-                      type="radio"
-                      name={`${id}-dest`}
-                      checked={destination === option.id}
-                      onChange={() => setDestination(option.id)}
-                    />
-                    <span>
-                      {option.label} <span class="meta">— {DESTINATION_HINT[option.id]}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
               <p class="field__hint">
                 Торрент — это обмен с другими людьми: пока файл скачивается (и некоторое время после), сервер
                 раздаёт его другим. Скачивайте только то, что вам можно: свои, бесплатные и свободные
@@ -537,6 +533,31 @@ function AddForm(props: { onAdded: () => void; folderLabel: string; engine: Torr
               </p>
             </>
           ) : null}
+          <fieldset class="user-form__group">
+            <legend class="field__label">Что это и куда сохранить</legend>
+            {check.destinations.map((option) => (
+              <label key={option.id} class="check">
+                <input
+                  type="radio"
+                  name={`${id}-dest`}
+                  checked={destination === option.id}
+                  onChange={() => setDestination(option.id)}
+                />
+                <span>
+                  {option.label} <span class="meta">— {DESTINATION_HINT[option.id]}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <p class="field__hint">
+            Будет скачано: <strong>{check.fileName}</strong>
+            {check.sizeBytes ? ` (${formatBytes(check.sizeBytes)})` : ''} →{' '}
+            <strong>
+              {check.destinations.find((option) => option.id === destination)?.label ??
+                'Файлы → Личное → Загрузки'}
+            </strong>
+            . Проверьте, что выбран правильный раздел: фильм — в «Фильмы», манга — в «Комиксы и манга».
+          </p>
           <div class="action-row">
             <button
               ref={confirmRef}

@@ -27,8 +27,9 @@ import { createSerialQueue, readJsonFile, writeJsonAtomic } from '../lib/json-st
 import { type Clock, isoNow } from '../lib/time.ts';
 import { type Aria2, Aria2Down, Aria2Error, type Aria2Status } from './aria2.ts';
 import { parseTorrent, rebuildTorrent, TorrentError, type TorrentMeta } from './bencode.ts';
+import { DESTINATIONS, destinationDir, destinationOptions } from './destinations.ts';
 import { buildMagnet, type Magnet, parseMagnet } from './magnet.ts';
-import { DOWNLOADS_FOLDER, DownloadError } from './manager.ts';
+import { DownloadError } from './manager.ts';
 import { isPublicAddress } from './net-guard.ts';
 
 export const TORRENT_ID_PREFIX = 't-';
@@ -38,22 +39,13 @@ const METADATA_TIMEOUT_MS = 60_000;
 const POLL_MS = 5000;
 const MAX_TRACKERS = 30;
 
-const DESTINATIONS: Record<DownloadDestination, { label: string; folder: string | null }> = {
-  personal: { label: 'Файлы → Личное → Загрузки', folder: null },
-  movies: { label: 'Общая медиатека → Фильмы', folder: 'Фильмы' },
-  series: { label: 'Общая медиатека → Сериалы', folder: 'Сериалы' },
-  cartoons: { label: 'Общая медиатека → Мультфильмы', folder: 'Мультфильмы' },
-  music: { label: 'Общая медиатека → Музыка', folder: 'Музыка' },
-};
-
-export const destinationOptions = (): DownloadCheckResponse['destinations'] =>
-  (Object.keys(DESTINATIONS) as DownloadDestination[]).map((id) => ({ id, label: DESTINATIONS[id].label }));
+export { destinationOptions } from './destinations.ts';
 
 const recordSchema = z.object({
   id: z.string().regex(/^[0-9a-f]{40}$/),
   owner: z.string(),
   name: z.string(),
-  destination: z.enum(['personal', 'movies', 'series', 'cartoons', 'music']),
+  destination: z.enum(['personal', 'movies', 'series', 'cartoons', 'music', 'books', 'comics']),
   dir: z.string(),
   addedAt: z.string(),
   totalBytes: z.number(),
@@ -94,6 +86,8 @@ export interface TorrentManagerOptions {
   dataDir: string;
   filesRoot: string;
   mediaRoot: string;
+  /** The folder of the comics reader (see comics/routes.ts). */
+  comicsRoot?: string | null;
   aria2: Aria2;
   /** Where the client keeps magnet metadata while the person looks at it (inside the data folder). */
   metadataDir: string;
@@ -454,10 +448,7 @@ export function createTorrentManager(options: TorrentManagerOptions): TorrentMan
   // --- adding --------------------------------------------------------------------------------
 
   function folderFor(owner: string, destination: DownloadDestination): string {
-    const target = DESTINATIONS[destination];
-    return target.folder === null
-      ? path.join(options.filesRoot, 'users', owner, DOWNLOADS_FOLDER)
-      : path.join(options.mediaRoot, target.folder);
+    return destinationDir(options, owner, destination);
   }
 
   const gidOf = (statuses: readonly Aria2Status[], infoHash: string) =>
@@ -671,7 +662,7 @@ export function createTorrentManager(options: TorrentManagerOptions): TorrentMan
         fileCount: record.selected.length,
       },
       destinationLabel: DESTINATIONS[record.destination].label,
-      inLibrary: DESTINATIONS[record.destination].folder !== null && state === 'completed',
+      inLibrary: DESTINATIONS[record.destination].root !== 'personal' && state === 'completed',
     };
   }
 
@@ -742,7 +733,7 @@ export function createTorrentManager(options: TorrentManagerOptions): TorrentMan
               detail: `торрент: ${record.name}`,
             });
           }
-          if (DESTINATIONS[record.destination].folder !== null) {
+          if (DESTINATIONS[record.destination].root !== 'personal') {
             options
               .onLibraryChanged?.()
               .catch((error: unknown) => log(`Jellyfin не обновил медиатеку: ${(error as Error).message}`));

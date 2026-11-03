@@ -475,6 +475,8 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
   const downloads = createDownloadManager({
     dataDir: config.dataDir,
     filesRoot: config.filesDir,
+    mediaRoot: config.mediaDir,
+    comicsRoot: comicsDir(process.env),
     maxFileBytes: config.downloadMaxFileBytes,
     minFreeBytes: config.minFreeBytes,
     clock,
@@ -521,6 +523,7 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
     dataDir: config.dataDir,
     filesRoot: config.filesDir,
     mediaRoot: config.mediaDir,
+    comicsRoot: comicsDir(process.env),
     aria2: createAria2({
       url: config.torrent.rpcUrl,
       secret: () => aria2Secret,
@@ -752,6 +755,8 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
   const storage = createStorage({
     filesRoot: config.filesDir,
     photosRoot: config.photosDir,
+    mediaRoot: config.mediaDir,
+    comicsRoot: comicsDir(process.env),
     minFreeBytes: config.minFreeBytes,
     maxUploadBytes: config.uploadMaxFileBytes,
     freeBytes,

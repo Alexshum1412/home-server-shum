@@ -36,6 +36,9 @@ export class StorageError extends Error {
 export interface StorageOptions {
   filesRoot: string;
   photosRoot: string;
+  /** The family media library (cinema, music, books) and the comics folder: shared places, no personal part. */
+  mediaRoot?: string;
+  comicsRoot?: string;
   minFreeBytes: number;
   maxUploadBytes: number;
   freeBytes: (dir: string) => Promise<number | null>;
@@ -197,16 +200,31 @@ export function createStorage(options: StorageOptions) {
   /** Bytes promised to uploads that are still running: parallel uploads must not all pass the same free-space check. */
   let reservedBytes = 0;
   function rootDir(root: StorageRoot): string {
-    return root === 'photos' ? options.photosRoot : options.filesRoot;
+    if (root === 'photos') return options.photosRoot;
+    if (root === 'media' || root === 'comics') {
+      const dir = root === 'media' ? options.mediaRoot : options.comicsRoot;
+      if (!dir) throw new StorageError(404, 'not_found', 'Эта папка на сервере не настроена.');
+      return dir;
+    }
+    return options.filesRoot;
   }
 
+  /** The media library and the comics are one shared place each (their folders are what the cinema and the reader show). */
+  const isLibrary = (root: StorageRoot) => root === 'media' || root === 'comics';
+
   function spaceDir(root: StorageRoot, space: StorageSpace, username: string): string {
+    if (isLibrary(root)) {
+      if (space !== 'shared')
+        throw new StorageError(400, 'bad_request', 'Медиатека и комиксы — общие для всей семьи.');
+      return rootDir(root);
+    }
     return space === 'shared'
       ? path.join(rootDir(root), 'shared')
       : path.join(rootDir(root), 'users', username);
   }
 
   function trashDir(root: StorageRoot, space: StorageSpace, username: string): string {
+    if (isLibrary(root)) return path.join(rootDir(root), '.trash');
     return space === 'shared'
       ? path.join(rootDir(root), '.trash', 'shared')
       : path.join(rootDir(root), '.trash', 'users', username);
