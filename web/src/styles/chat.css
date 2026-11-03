@@ -231,11 +231,8 @@ fieldset.segmented--set {
 /* On a phone an open conversation takes the whole screen; the page heading stays for screen readers. */
 .shell__main:has(.chat--thread) .page-header {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  left: -10000px;
+  width: max-content;
 }
 
 .thread {
@@ -959,10 +956,6 @@ button.people__row:hover:not(:disabled) {
   .shell__main:has(.chat--thread) .page-header {
     position: static;
     width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-    white-space: normal;
   }
 
   .thread {

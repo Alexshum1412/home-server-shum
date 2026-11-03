@@ -8,7 +8,8 @@ test.describe('the new menu, the first sign-in and the tour', () => {
   test('ten sections in the menu, tabs inside a section, old addresses still open', async ({ page }) => {
     await signIn(page, 'admin', '/notes');
     const names = await mainNav(page).getByRole('link').allTextContents();
-    expect(names.map((name) => name.trim())).toEqual([
+    // a counter of new notifications may stand in front of the name (« 3 новых»): the name is what follows
+    expect(names.map((name) => name.replace(/^d+s+новS*/, '').trim())).toEqual([
       'Главная',
       'Чат',
       'Уведомления',

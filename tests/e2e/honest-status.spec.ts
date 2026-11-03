@@ -5,7 +5,7 @@ import { signIn } from './helpers.ts';
 // instead of pretending anything works.
 test.describe('honest states (real mode)', () => {
   test('cinema is not offered as a working link when it is not configured', async ({ page }) => {
-    await signIn(page, 'family');
+    await signIn(page, 'family', '/cinema');
     await expect(page.getByRole('link', { name: 'Открыть кинотеатр' })).toHaveCount(0);
     await expect(page.getByText('Не настроено').first()).toBeVisible();
     await expect(page.getByText('Демо-режим')).toHaveCount(0);
