@@ -41,7 +41,7 @@ function seen(): string | null {
 
 export function WhatsNewCard() {
   const latest = RELEASES[0];
-  const [hidden, setHidden] = useState(() => !latest || seen() === latest.id);
+  const [hidden, setHidden] = useState(() => !latest || (seen() ?? '') >= latest.id);
   if (!latest || hidden) return null;
   const close = () => {
     try {
