@@ -1429,3 +1429,23 @@ export interface CatalogSuggestionRequest {
 export interface CatalogSuggestionDecision {
   status: CatalogSuggestionStatus;
 }
+
+/** GET /api/admin/free-models: the use of the free models (from the router on this PC). */
+export interface FreeModelsUsage {
+  generatedAt: string;
+  today: { requests: number; ok: number; tokens: number };
+  /** Provider keys in the router: all of them, and those that answer. */
+  keys: { total: number; healthy: number };
+  /** The last two weeks, one row per day with requests. */
+  days: Array<{ day: string; requests: number; ok: number; inputTokens: number; outputTokens: number }>;
+  /** The last week, per provider. */
+  providers: Array<{ name: string; requests: number; ok: number; tokens: number; lastError: string | null }>;
+  /** Limits as the providers reported them (credits, requests per minute or day). */
+  limits: Array<{
+    provider: string;
+    metric: string;
+    limit: number;
+    remaining: number | null;
+    resetAt: string | null;
+  }>;
+}

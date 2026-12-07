@@ -25,6 +25,7 @@ import type {
 import { apiGet, apiPost, toFailure } from '../api.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { ErrorState } from '../components/ErrorState.tsx';
+import { FreeModels } from '../components/FreeModels.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { RelativeTime } from '../components/RelativeTime.tsx';
 import { Loading } from '../components/Skeleton.tsx';
@@ -450,6 +451,7 @@ export function ServerPage() {
         <Programs page={page} onDone={reload} toast={toast} />
         <Disks page={page} onDone={reload} toast={toast} />
         <ModelAndDownloads page={page} />
+        <FreeModels />
         <Errors page={page} />
       </>
     );

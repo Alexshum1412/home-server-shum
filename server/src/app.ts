@@ -77,6 +77,7 @@ import { registerAssistantRoutes } from './olivia/assistant/routes.ts';
 import { createBigModel } from './olivia/big-model.ts';
 import { createOliviaChat, type ExternalLlm } from './olivia/chat.ts';
 import { registerOliviaChatRoutes } from './olivia/chat-routes.ts';
+import { freeDbPath, registerFreeUsageRoutes } from './olivia/free-usage.ts';
 import type { LlmFetch } from './olivia/llm.ts';
 import { registerOliviaRoutes } from './olivia/routes.ts';
 import { createCalendarStore } from './planner/calendar.ts';
@@ -1065,6 +1066,7 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
   registerGuestRoutes(app, { guests, guards });
   registerEmergencyRoutes(app, { guards, dataDir: config.dataDir, clock });
   registerPlexRoutes(app, { guards, plex: createPlex() });
+  registerFreeUsageRoutes(app, { guards, dbPath: freeDbPath(process.env), clock });
   registerComicsRoutes(app, {
     guards,
     dir: comicsDir(process.env),
