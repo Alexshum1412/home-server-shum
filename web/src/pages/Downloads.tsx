@@ -247,6 +247,7 @@ const DESTINATION_HINT: Record<DownloadDestination, string> = {
   personal: 'видите только вы',
   movies: 'увидит вся семья в кинотеатре',
   series: 'увидит вся семья в кинотеатре',
+  anime: 'увидит вся семья в кинотеатре, раздел «Аниме»',
   cartoons: 'увидит вся семья в кинотеатре',
   music: 'увидит вся семья в кинотеатре',
   books: 'книги и аудиокниги для всей семьи',
@@ -259,8 +260,25 @@ export function guessDestination(fileName: string): DownloadDestination {
   if (['cbz', 'cbr', 'cb7'].includes(ext)) return 'comics';
   if (['epub', 'fb2', 'mobi', 'azw3', 'djvu', 'm4b'].includes(ext)) return 'books';
   if (['mp3', 'flac', 'ogg', 'opus', 'm4a', 'wav', 'aac'].includes(ext)) return 'music';
+  // a release name says a lot: fansub groups mean anime, «S01E02» or «Season» mean a series
+  if (/anilibria|anidub|subsplease|erai-raws|horriblesubs|\banime\b|аниме/i.test(fileName)) return 'anime';
+  if (/\bS\d{1,2}E\d{1,3}\b|\bseason\b|сезон|серии/i.test(fileName)) return 'series';
   if (['mkv', 'mp4', 'avi', 'mov', 'webm', 'm4v', 'ts'].includes(ext)) return 'movies';
   return 'personal';
+}
+
+/** A torrent: its name first, then what most of it is (a folder of many videos is a series, one big video a film). */
+export function guessTorrentDestination(
+  name: string,
+  files: Array<{ path: string; sizeBytes: number }>,
+): DownloadDestination {
+  const byName = guessDestination(name);
+  if (byName !== 'personal' && byName !== 'movies') return byName;
+  const videos = files.filter((file) => /\.(mkv|mp4|avi|mov|m4v|ts|webm)$/i.test(file.path));
+  if (videos.length >= 4) return 'series';
+  if (videos.length > 0) return 'movies';
+  const kinds = files.map((file) => guessDestination(file.path)).filter((kind) => kind !== 'personal');
+  return kinds[0] ?? byName;
 }
 
 function AddForm(props: { onAdded: () => void; folderLabel: string; engine: TorrentEngineView }) {
@@ -300,6 +318,8 @@ function AddForm(props: { onAdded: () => void; folderLabel: string; engine: Torr
         if (next.status !== 'pending') {
           clearInterval(timer);
           setCheck(next);
+          if (next.kind === 'torrent' && next.status === 'ready')
+            setDestination(guessTorrentDestination(next.fileName, next.files));
           if (next.status === 'failed') setError(next.error ?? 'Раздача не прошла проверку.');
         } else if (Date.now() - started > CHECK_GIVE_UP_MS) {
           clearInterval(timer);
@@ -320,7 +340,11 @@ function AddForm(props: { onAdded: () => void; folderLabel: string; engine: Torr
   }, [check]);
 
   function accept(result: DownloadCheckResponse) {
-    setDestination(result.kind === 'link' ? guessDestination(result.fileName) : 'personal');
+    setDestination(
+      result.kind === 'link'
+        ? guessDestination(result.fileName)
+        : guessTorrentDestination(result.fileName, result.files ?? []),
+    );
     if (result.status === 'failed') {
       setCheck(null);
       setError(result.error ?? 'Раздача не прошла проверку.');

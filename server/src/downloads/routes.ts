@@ -31,7 +31,7 @@ const checkSchema = z.object({ url: z.string().min(1).max(4096) });
 const addSchema = z.object({
   checkId: z.string().uuid(),
   destination: z
-    .enum(['personal', 'movies', 'series', 'cartoons', 'music', 'books', 'comics'])
+    .enum(['personal', 'movies', 'series', 'anime', 'cartoons', 'music', 'books', 'comics'])
     .default('personal'),
 });
 const ID_RE = /^([0-9a-f-]{36}|t-[0-9a-f]{40})$/;

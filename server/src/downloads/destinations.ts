@@ -19,6 +19,7 @@ export const DESTINATIONS: Record<
   },
   movies: { label: 'Общая медиатека → Фильмы', what: 'фильм', root: 'media', folder: 'Фильмы' },
   series: { label: 'Общая медиатека → Сериалы', what: 'сериал', root: 'media', folder: 'Сериалы' },
+  anime: { label: 'Общая медиатека → Аниме', what: 'аниме-сериал', root: 'media', folder: 'Аниме' },
   cartoons: {
     label: 'Общая медиатека → Мультфильмы',
     what: 'мультфильм',
@@ -26,7 +27,12 @@ export const DESTINATIONS: Record<
     folder: 'Мультфильмы',
   },
   music: { label: 'Общая медиатека → Музыка', what: 'музыка', root: 'media', folder: 'Музыка' },
-  books: { label: 'Общая медиатека → Книги', what: 'книга или аудиокнига', root: 'media', folder: 'Книги' },
+  books: {
+    label: 'Общая медиатека → Аудиокниги',
+    what: 'книга или аудиокнига',
+    root: 'media',
+    folder: 'Аудиокниги',
+  },
   comics: {
     label: 'Комиксы и манга',
     what: 'комикс, манга, манхва (.cbz, .zip, .pdf)',

@@ -529,6 +529,7 @@ export type DownloadDestination =
   | 'personal'
   | 'movies'
   | 'series'
+  | 'anime'
   | 'cartoons'
   | 'music'
   | 'books'

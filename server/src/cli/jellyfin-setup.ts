@@ -28,6 +28,7 @@ export interface LibrarySpec {
 export const LIBRARIES: readonly LibrarySpec[] = [
   { name: 'Фильмы', folder: 'Фильмы', collectionType: 'movies' },
   { name: 'Сериалы', folder: 'Сериалы', collectionType: 'tvshows' },
+  { name: 'Аниме', folder: 'Аниме', collectionType: 'tvshows' },
   { name: 'Мультфильмы', folder: 'Мультфильмы', collectionType: 'movies' },
   { name: 'Домашнее видео', folder: 'Домашнее видео', collectionType: 'homevideos' },
   { name: 'Музыка', folder: 'Музыка', collectionType: 'music' },

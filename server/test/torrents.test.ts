@@ -349,6 +349,7 @@ describe('checking a torrent', () => {
       'personal',
       'movies',
       'series',
+      'anime',
       'cartoons',
       'music',
       'books',

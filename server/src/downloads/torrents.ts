@@ -45,7 +45,7 @@ const recordSchema = z.object({
   id: z.string().regex(/^[0-9a-f]{40}$/),
   owner: z.string(),
   name: z.string(),
-  destination: z.enum(['personal', 'movies', 'series', 'cartoons', 'music', 'books', 'comics']),
+  destination: z.enum(['personal', 'movies', 'series', 'anime', 'cartoons', 'music', 'books', 'comics']),
   dir: z.string(),
   addedAt: z.string(),
   totalBytes: z.number(),
