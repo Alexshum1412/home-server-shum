@@ -737,6 +737,26 @@ describe('family chat: like Telegram', () => {
     expect(copy.body.conversationId).toBe(room.id);
   });
 
+  it('finds messages by all their words, ё or е, newest first, only for members', async () => {
+    await send(mama, 'family', 'Купить ёлку и гирлянду');
+    await send(sasha, 'family', 'Ёлка уже стоит');
+    await send(papa, 'family', 'Про гирлянду забыли');
+    const found = await call<{ messages: ChatMessage[] }>(
+      sasha,
+      'GET',
+      `/api/chat/conversations/family/search?q=${encodeURIComponent('елк')}`,
+    );
+    expect(found.body.messages.map((m) => m.text)).toEqual(['Ёлка уже стоит', 'Купить ёлку и гирлянду']);
+    const both = await call<{ messages: ChatMessage[] }>(
+      sasha,
+      'GET',
+      `/api/chat/conversations/family/search?q=${encodeURIComponent('ёлку гирлянду')}`,
+    );
+    expect(both.body.messages.map((m) => m.text)).toEqual(['Купить ёлку и гирлянду']);
+    const room = await direct(mama, ids.papa);
+    expect((await call(sasha, 'GET', `/api/chat/conversations/${room.id}/search?q=x`)).status).toBe(404);
+  });
+
   it('puts one reaction per person, takes it away with the same emoji, and pins a message for everybody', async () => {
     const note = (await send(mama, 'family', 'Пароль от Wi-Fi: на холодильнике')).body;
     const url = `/api/chat/conversations/family/messages/${note.id}/react`;

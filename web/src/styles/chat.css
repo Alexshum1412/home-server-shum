@@ -2103,3 +2103,103 @@ fieldset.chips.chips--set.chips--bar {
     animation: none;
   }
 }
+
+/* --- Search in a conversation ---------------------------------------------------------------------------------- */
+
+.chat-search {
+  position: relative;
+  z-index: 3;
+  border-bottom: 1px solid var(--hairline, var(--c-border));
+  background: var(--c-surface);
+}
+
+.chat-search__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  color: var(--c-text-muted);
+}
+
+.chat-search__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  font-size: max(16px, 1rem);
+  outline: none;
+}
+
+.chat-search__close {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.chat-search__results {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  max-height: min(60vh, 26rem);
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--hairline, var(--c-border));
+  background: var(--c-surface);
+  box-shadow: 0 12px 24px rgb(0 0 0 / 0.25);
+  list-style: none;
+  animation: page-in 160ms var(--ease-out-strong, ease-out) both;
+}
+
+.chat-search__empty {
+  padding: 12px 16px;
+  color: var(--c-text-muted);
+}
+
+.chat-search__hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: var(--c-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-search__hit:active {
+  background: var(--c-selected);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chat-search__hit:hover {
+    background: var(--c-surface-2);
+  }
+}
+
+.chat-search__who {
+  color: var(--c-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.chat-search__text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.9rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

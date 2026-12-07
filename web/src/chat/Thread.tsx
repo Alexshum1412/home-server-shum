@@ -13,6 +13,7 @@ import {
   PinOff,
   Reply,
   RotateCw,
+  Search,
   SendHorizontal,
   Trash2,
   Users,
@@ -167,6 +168,11 @@ export function Thread(props: {
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [pinned, setPinned] = useState<ChatPinned | null>(null);
+  /** «Поиск по чату»: null — closed. */
+  const [search, setSearch] = useState<{ q: string; results: ChatMessage[] | null; busy: boolean } | null>(
+    null,
+  );
+  const searchSeq = useRef(0);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   const chatList = useChat().list;
   const voice = useVoiceRecorder((file) => {
@@ -218,6 +224,8 @@ export function Thread(props: {
 
   const messagesCountRef = useRef(0);
   messagesCountRef.current = messages.length;
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
 
   const load = useCallback(async () => {
     try {
@@ -508,9 +516,39 @@ export function Thread(props: {
     }
   }
 
-  function jumpTo(messageId: string) {
-    const element = scroller.current?.querySelector<HTMLElement>(`[data-id="${messageId}"]`);
+  async function runSearch(q: string) {
+    const ticket = ++searchSeq.current;
+    setSearch({ q, results: null, busy: q.trim() !== '' });
+    if (q.trim() === '') return;
+    try {
+      const found = await apiGet<{ messages: ChatMessage[] }>(
+        `${base}/search?q=${encodeURIComponent(q.trim())}`,
+      );
+      if (ticket === searchSeq.current) setSearch({ q, results: found.messages, busy: false });
+    } catch (error) {
+      if (ticket === searchSeq.current) {
+        setSearch({ q, results: [], busy: false });
+        setNotice(explain(error));
+      }
+    }
+  }
+
+  /** Loads earlier pages until the message is on the screen, then scrolls to it (search, pinned, quotes). */
+  async function jumpTo(messageId: string) {
+    let element = scroller.current?.querySelector<HTMLElement>(`[data-id="${messageId}"]`);
+    for (let page = 0; !element && page < 50; page += 1) {
+      const first = messagesRef.current[0];
+      if (!first) break;
+      const data = await apiGet<ChatMessagesResponse>(`${base}/messages?limit=${PAGE}&before=${first.seq}`);
+      stick.current = false;
+      merge(data.messages);
+      setMore(data.more);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      element = scroller.current?.querySelector<HTMLElement>(`[data-id="${messageId}"]`);
+      if (!data.more) break;
+    }
     if (!element) return;
+    stick.current = false;
     element.scrollIntoView({ block: 'center', behavior: 'smooth' });
     element.classList.add('msg--highlight');
     window.setTimeout(() => element.classList.remove('msg--highlight'), 1200);
@@ -568,6 +606,15 @@ export function Thread(props: {
           <button
             type="button"
             class="button button--quiet"
+            aria-pressed={search !== null}
+            onClick={() => setSearch(search ? null : { q: '', results: null, busy: false })}
+          >
+            <Search size={20} aria-hidden="true" />
+            <span class="visually-hidden">Поиск по чату</span>
+          </button>
+          <button
+            type="button"
+            class="button button--quiet"
             disabled={busyCall}
             onClick={() => calls.start(id, false)}
           >
@@ -594,9 +641,56 @@ export function Thread(props: {
         </div>
       </header>
 
+      {search ? (
+        <div class="chat-search">
+          <div class="chat-search__bar">
+            <Search size={18} aria-hidden="true" />
+            <input
+              class="chat-search__input"
+              type="search"
+              placeholder="Поиск по чату"
+              aria-label="Поиск по чату"
+              // biome-ignore lint/a11y/noAutofocus: the person just pressed «Поиск»
+              autoFocus
+              value={search.q}
+              onInput={(event) => void runSearch(event.currentTarget.value)}
+              onKeyDown={(event) => event.key === 'Escape' && setSearch(null)}
+            />
+            <button type="button" class="chat-search__close" onClick={() => setSearch(null)}>
+              <X size={18} aria-hidden="true" />
+              <span class="visually-hidden">Закрыть поиск</span>
+            </button>
+          </div>
+          {search.results !== null || search.busy ? (
+            <ul class="chat-search__results" aria-live="polite">
+              {search.busy ? <li class="chat-search__empty">Ищем…</li> : null}
+              {search.results?.length === 0 && !search.busy ? (
+                <li class="chat-search__empty">Ничего не нашлось</li>
+              ) : null}
+              {search.results?.map((found) => (
+                <li key={found.id}>
+                  <button
+                    type="button"
+                    class="chat-search__hit"
+                    onClick={() => {
+                      setSearch(null);
+                      void jumpTo(found.id);
+                    }}
+                  >
+                    <span class="chat-search__who">
+                      {found.senderName} · {formatClock(found.at)} {dayLabel(found.at)}
+                    </span>
+                    <span class="chat-search__text">{found.text || found.attachment?.name || ''}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       {pinned ? (
         <div class="thread__pinned">
-          <button type="button" class="thread__pinned-main" onClick={() => jumpTo(pinned.id)}>
+          <button type="button" class="thread__pinned-main" onClick={() => void jumpTo(pinned.id)}>
             <Pin size={16} aria-hidden="true" />
             <span class="thread__pinned-text">
               <span class="thread__pinned-label">Закреплено · {pinned.senderName}</span>
@@ -671,7 +765,7 @@ export function Thread(props: {
                                 <button
                                   type="button"
                                   class="msg__quote"
-                                  onClick={() => message.replyTo && jumpTo(message.replyTo.id)}
+                                  onClick={() => message.replyTo && void jumpTo(message.replyTo.id)}
                                 >
                                   <span class="msg__quote-name">{message.replyTo.senderName}</span>
                                   <span class="msg__quote-text">{message.replyTo.text}</span>

@@ -31,6 +31,7 @@ const sendBody = z.object({
 const editBody = z.object({ text: z.string().max(MESSAGE_MAX * 2) });
 const forwardBody = z.object({ to: z.string().max(64) });
 const reactBody = z.object({ emoji: z.string().min(1).max(16) });
+const searchQuery = z.object({ q: z.string().trim().min(1).max(200) });
 const pinBody = z.object({ messageId: z.string().max(64).nullable() });
 const directBody = z.object({ userId: z.string().max(64) });
 const groupBody = z.object({ title: z.string().max(200), memberIds: z.array(z.string().max(64)).max(30) });
@@ -281,6 +282,21 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
         return sendError(reply, 400, 'bad_request', 'Напишите сообщение.');
       try {
         return await chat.editMessage(currentUser(request), id.data, messageId.data, body.data.text);
+      } catch (error) {
+        return fail(reply, error);
+      }
+    },
+  );
+
+  app.get(
+    '/api/chat/conversations/:id/search',
+    { preHandler: guards.requireUser },
+    async (request, reply) => {
+      const id = idParam.safeParse((request.params as { id: string }).id);
+      const query = searchQuery.safeParse(request.query);
+      if (!id.success || !query.success) return sendError(reply, 400, 'bad_request', 'Что искать?');
+      try {
+        return { messages: await chat.search(currentUser(request), id.data, query.data.q) };
       } catch (error) {
         return fail(reply, error);
       }

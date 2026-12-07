@@ -113,6 +113,8 @@ export interface ChatService {
   ): Promise<ChatMessage>;
   /** Changes the text of one's own message (Telegram-like, within two days). */
   editMessage(me: StoredUser, id: string, messageId: string, text: string): Promise<ChatMessage>;
+  /** Messages whose text or file name has all the words of the query, newest first (at most 40). */
+  search(me: StoredUser, id: string, query: string): Promise<ChatMessage[]>;
   /** Puts, changes or (the same emoji again) takes away one's reaction. */
   react(me: StoredUser, id: string, messageId: string, emoji: string): Promise<ChatMessage>;
   /** Pins a message at the top of the conversation; null unpins. */
@@ -552,6 +554,23 @@ export function createChatService(options: ChatServiceOptions): ChatService {
       const view = messageView(changed, rec.id, dir, undefined, await store.messages(rec.id));
       hub.publish(memberIds(rec, dir), { type: 'message', message: view });
       return { ...view, clientId: changed.cid };
+    },
+
+    async search(me, id, query) {
+      const rec = requireConversation(me, id);
+      const words = query.toLocaleLowerCase('ru').replace(/ё/g, 'е').split(/\s+/).filter(Boolean);
+      if (words.length === 0) return [];
+      const dir = await directory();
+      const all = await store.messages(rec.id);
+      const found: ChatMessage[] = [];
+      for (let i = all.length - 1; i >= 0 && found.length < 40; i -= 1) {
+        const message = all[i];
+        if (!message || message.deletedAt || message.sys) continue;
+        const hay = `${message.text} ${message.att?.name ?? ''}`.toLocaleLowerCase('ru').replace(/ё/g, 'е');
+        if (words.every((word) => hay.includes(word)))
+          found.push(messageView(message, rec.id, dir, me.id, all));
+      }
+      return found;
     },
 
     async react(me, id, messageId, emoji) {
