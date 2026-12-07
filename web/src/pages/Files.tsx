@@ -141,6 +141,20 @@ export function FilesPage() {
   const entries = data.data?.entries ?? [];
   const picked = entries.filter((entry) => selected.includes(entry.name));
 
+  /** One archive of the chosen files (or of every file of this folder), downloaded by the browser itself. */
+  async function downloadMany(names: string[] | null) {
+    try {
+      const order = await apiPost<{ url: string; files: number; sizeBytes: number }>(
+        `/api/storage/${root}/zip`,
+        { space, path, ...(names ? { names } : {}) },
+      );
+      toast.showOk(`Скачивается архив: ${order.files} шт., ${formatBytes(order.sizeBytes)}.`);
+      window.location.assign(order.url);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
   function fail(err: unknown) {
     const failure = toFailure(err);
     toast.showError(failure.unreachable ? NO_CONNECTION : failure.message);
@@ -271,6 +285,20 @@ export function FilesPage() {
               <fieldset class="bulk-bar">
                 <legend class="visually-hidden">Действия с выбранным</legend>
                 <strong>Выбрано: {things(picked.length)}</strong>
+                {picked.some((entry) => entry.type === 'file') ? (
+                  <button
+                    type="button"
+                    class="button button--primary"
+                    onClick={() =>
+                      void downloadMany(
+                        picked.filter((entry) => entry.type === 'file').map((entry) => entry.name),
+                      )
+                    }
+                  >
+                    <Download size={18} aria-hidden="true" />
+                    Скачать
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   class="button button--secondary"
@@ -291,9 +319,17 @@ export function FilesPage() {
                 </button>
               </fieldset>
             ) : (
-              <p class="meta">
-                Отметьте галочками несколько файлов, чтобы переместить их или убрать в корзину разом.
-              </p>
+              <div class="action-row">
+                <p class="meta">
+                  Отметьте галочками несколько файлов, чтобы скачать, переместить или убрать их разом.
+                </p>
+                {entries.some((entry) => entry.type === 'file') ? (
+                  <button type="button" class="button button--quiet" onClick={() => void downloadMany(null)}>
+                    <Download size={18} aria-hidden="true" />
+                    Скачать все файлы папки
+                  </button>
+                ) : null}
+              </div>
             )}
             <ul class="files">
               {entries.map((entry) => (

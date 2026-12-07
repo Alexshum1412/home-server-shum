@@ -1,4 +1,6 @@
 import {
+  Check,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -275,6 +277,10 @@ export function PhotosPage() {
   const path = album !== null ? `${ALBUMS_FOLDER}/${album}` : (month ?? '');
   const toast = useToast();
   const [viewing, setViewing] = useState<number | null>(null);
+  /** «Выбрать»: tapping a photo marks it instead of opening it. */
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [zipping, setZipping] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [strip, setStrip] = useStoredFlag('photos.strip', true);
   const [check, setCheck] = useStoredFlag('photos.check', true);
@@ -306,6 +312,8 @@ export function PhotosPage() {
 
   useEffect(() => {
     setViewing(null);
+    setPicking(false);
+    setPicked([]);
     setDest(album ?? '');
     if (firstRender.current) {
       firstRender.current = false;
@@ -387,6 +395,50 @@ export function PhotosPage() {
       failure(error);
     }
   }
+
+  /** One archive of the chosen photos (or of all of this month / album), downloaded by the browser itself. */
+  async function downloadMany(names: string[] | null) {
+    if (zipping) return;
+    setZipping(true);
+    try {
+      const order = await apiPost<{ url: string; files: number; sizeBytes: number }>(
+        '/api/storage/photos/zip',
+        {
+          space,
+          path,
+          ...(names ? { names } : {}),
+        },
+      );
+      toast.showOk(`Скачивается архив: ${order.files} шт., ${formatBytes(order.sizeBytes)}.`);
+      window.location.assign(order.url);
+      setPicking(false);
+      setPicked([]);
+    } catch (error) {
+      failure(error);
+    } finally {
+      setZipping(false);
+    }
+  }
+
+  async function trashPicked() {
+    if (picked.length === 0) return;
+    if (!window.confirm(`Переместить в корзину выбранные (${picked.length})? Вернуть можно из корзины.`))
+      return;
+    try {
+      for (const name of picked)
+        await apiPost('/api/storage/photos/trash', { space, path: joinPath(path, name) });
+      toast.showOk(`В корзине: ${picked.length}.`);
+      setPicked([]);
+      setPicking(false);
+      data.reload();
+      albums.reload();
+    } catch (error) {
+      failure(error);
+    }
+  }
+
+  const togglePick = (name: string) =>
+    setPicked((all) => (all.includes(name) ? all.filter((one) => one !== name) : [...all, name]));
 
   async function trashPhoto(entry: FileEntry) {
     if (!window.confirm(`Переместить «${entry.name}» в корзину? Вернуть можно из корзины.`)) return;
@@ -485,7 +537,17 @@ export function PhotosPage() {
           <ul class="gallery">
             {media.map((entry, index) => (
               <li key={entry.name}>
-                <button type="button" class="gallery__item" onClick={() => setViewing(index)}>
+                <button
+                  type="button"
+                  class={`gallery__item${picking ? ' gallery__item--picking' : ''}${picked.includes(entry.name) ? ' gallery__item--picked' : ''}`}
+                  aria-pressed={picking ? picked.includes(entry.name) : undefined}
+                  onClick={() => (picking ? togglePick(entry.name) : setViewing(index))}
+                >
+                  {picking ? (
+                    <span class="gallery__tick" aria-hidden="true">
+                      <Check size={16} />
+                    </span>
+                  ) : null}
                   {entry.hasThumb ? (
                     <img src={thumbUrl(entry)} alt={entry.name} loading="lazy" width={180} height={180} />
                   ) : (
@@ -639,12 +701,45 @@ export function PhotosPage() {
         <h2 ref={heading} class="section-title" tabIndex={-1}>
           {title}
         </h2>
-        {album !== null ? (
+        {inFolder && media.length > 0 ? (
           <div class="action-row">
-            <button type="button" class="button button--quiet" onClick={() => void renameAlbum()}>
-              <Pencil size={18} aria-hidden="true" />
-              Переименовать альбом
+            <button
+              type="button"
+              class={picking ? 'button button--secondary' : 'button button--quiet'}
+              aria-pressed={picking}
+              onClick={() => {
+                setPicking(!picking);
+                setPicked([]);
+              }}
+            >
+              <CheckSquare size={18} aria-hidden="true" />
+              {picking ? 'Отменить выбор' : 'Выбрать'}
             </button>
+            {picking ? (
+              <button
+                type="button"
+                class="button button--quiet"
+                onClick={() => setPicked(picked.length === media.length ? [] : media.map((m) => m.name))}
+              >
+                {picked.length === media.length ? 'Снять все' : 'Выбрать все'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                class="button button--quiet"
+                disabled={zipping}
+                onClick={() => void downloadMany(null)}
+              >
+                <Download size={18} aria-hidden="true" />
+                Скачать всё ({media.length})
+              </button>
+            )}
+            {album !== null && !picking ? (
+              <button type="button" class="button button--quiet" onClick={() => void renameAlbum()}>
+                <Pencil size={18} aria-hidden="true" />
+                Переименовать альбом
+              </button>
+            ) : null}
           </div>
         ) : null}
         {content}
@@ -652,6 +747,28 @@ export function PhotosPage() {
           <p class="meta">Свободно на сервере: {formatBytes(data.data.freeBytes)}.</p>
         ) : null}
       </section>
+      {picking ? (
+        <div class="pick-bar" role="toolbar" aria-label="Выбранные фото">
+          <span class="pick-bar__count">Выбрано: {picked.length}</span>
+          <button
+            type="button"
+            class="button button--primary"
+            disabled={picked.length === 0 || zipping}
+            onClick={() => void downloadMany(picked)}
+          >
+            <Download size={18} aria-hidden="true" />
+            Скачать
+          </button>
+          <button
+            type="button"
+            class="button button--secondary"
+            disabled={picked.length === 0}
+            onClick={() => void trashPicked()}
+          >
+            <Trash2 size={18} aria-hidden="true" />В корзину
+          </button>
+        </div>
+      ) : null}
       {!inFolder && data.data ? (
         <section class="page-section" aria-labelledby={`${ids}-albums`}>
           <h2 id={`${ids}-albums`} class="section-title">

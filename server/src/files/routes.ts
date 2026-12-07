@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { FileListResponse, StorageRoot, StorageSpace, UploadResponse } from '../../../shared/api.ts';
@@ -15,6 +16,7 @@ import type { HashIndex } from './hashes.ts';
 import type { Quota } from './quota.ts';
 import { OffsetMismatch, type UploadSessions } from './sessions.ts';
 import { contentTypeFor, type Location, type Storage, StorageError } from './storage.ts';
+import { writeZip, type ZipItem } from './zip-stream.ts';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -149,6 +151,78 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRouteDeps): v
       reply.header('Content-Length', String(stat.size));
       return reply.send(storage.stream(file));
     } catch (error) {
+      return fail(reply, error);
+    }
+  });
+
+  /*
+   * «Скачать выбранные» / «Скачать всё»: the page asks for an archive of some files of one folder and gets a link that
+   * works for ten minutes and only for the same person. Opening the link streams one .zip (a download of the browser,
+   * not a blob in memory, so it works on a phone for a whole month of videos).
+   */
+  const archives = new Map<string, { owner: string; loc: Location; names: string[]; expires: number }>();
+  const zipBody = z.object({
+    space: z.enum(['personal', 'shared']),
+    path: z.string().max(400).default(''),
+    names: z.array(z.string().min(1).max(255)).max(5000).optional(),
+  });
+
+  app.post('/api/storage/:root/zip', { preHandler: guards.requireUser }, async (request, reply) => {
+    try {
+      const parsed = zipBody.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, 'bad_request', 'Не выбрано, что скачать.');
+      const loc = location(request, parsed.data);
+      const me = currentUser(request).username;
+      const entries = await storage.list(loc, me);
+      const files = entries.filter((e) => e.type === 'file').map((e) => e.name);
+      const names = parsed.data.names ? files.filter((n) => parsed.data.names?.includes(n)) : files;
+      if (names.length === 0) return sendError(reply, 400, 'empty', 'В этой папке нечего скачивать.');
+      const now = Date.now();
+      for (const [key, value] of archives) if (value.expires < now) archives.delete(key);
+      const id = randomBytes(16).toString('hex');
+      archives.set(id, { owner: me, loc, names, expires: now + 10 * 60_000 });
+      const total = entries
+        .filter((e) => e.type === 'file' && names.includes(e.name))
+        .reduce((sum, e) => sum + (e.sizeBytes ?? 0), 0);
+      return { url: `/api/storage/zip/${id}`, files: names.length, sizeBytes: total };
+    } catch (error) {
+      return fail(reply, error);
+    }
+  });
+
+  app.get('/api/storage/zip/:id', { preHandler: guards.requireUser }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const order = archives.get(id);
+    const me = currentUser(request).username;
+    if (!order || order.owner !== me || order.expires < Date.now()) {
+      return sendError(reply, 404, 'not_found', 'Ссылка на архив устарела. Нажмите «Скачать» ещё раз.');
+    }
+    try {
+      const items: ZipItem[] = [];
+      for (const name of order.names) {
+        const opened = await storage.openFile(
+          { ...order.loc, path: order.loc.path ? `${order.loc.path}/${name}` : name },
+          me,
+        );
+        items.push({ name, file: opened.file, size: opened.stat.size, mtime: opened.stat.mtime });
+      }
+      const folder =
+        order.loc.path.split('/').filter(Boolean).pop() ?? (order.loc.root === 'photos' ? 'Фото' : 'Файлы');
+      reply.raw.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': disposition('attachment', `${folder}.zip`),
+        'Cache-Control': 'private, no-store',
+      });
+      const aborter = new AbortController();
+      request.raw.on('close', () => aborter.abort());
+      await writeZip(reply.raw, items, aborter.signal);
+      reply.raw.end();
+      return reply;
+    } catch (error) {
+      if (reply.raw.headersSent) {
+        reply.raw.destroy();
+        return reply;
+      }
       return fail(reply, error);
     }
   });

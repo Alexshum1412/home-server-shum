@@ -6,6 +6,10 @@
  */
 
 :root {
+  /* motion: a strong ease-out for things the person caused (Emil Kowalski), a gentler one for movement on screen */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ambient: none;
   --surface-bg: var(--c-surface);
   --surface-2-bg: var(--c-surface-2);
@@ -595,5 +599,85 @@ h3 {
 
   .page > .page-section {
     padding: var(--sp-4) var(--sp-3);
+  }
+}
+
+/* --- choosing photos: a tick on each, a bar of actions at the bottom ------------------------------------------------ */
+.gallery__item {
+  position: relative;
+}
+
+.gallery__tick {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  z-index: 1;
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border: 2px solid rgb(255 255 255 / 0.9);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.35);
+  color: transparent;
+  transition:
+    background-color 140ms var(--ease-out-strong),
+    transform 140ms var(--ease-out-strong);
+}
+
+.gallery__item--picked .gallery__tick {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+  transform: scale(1.05);
+}
+
+.gallery__item--picking img {
+  transition: transform 160ms var(--ease-out-strong);
+}
+
+.gallery__item--picked img {
+  transform: scale(0.92);
+  border-radius: var(--r-md);
+}
+
+.pick-bar {
+  position: fixed;
+  z-index: 25;
+  right: max(var(--sp-3), env(safe-area-inset-right));
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--sp-3));
+  left: max(var(--sp-3), env(safe-area-inset-left));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--c-surface) 90%, transparent);
+  box-shadow: 0 18px 40px -16px rgb(0 0 0 / 0.6);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  animation: bar-in 220ms var(--ease-out-strong);
+}
+
+@keyframes bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.pick-bar__count {
+  flex: 1 1 auto;
+  font-weight: var(--fw-semibold);
+}
+
+@media (min-width: 769px) {
+  .pick-bar {
+    bottom: var(--sp-6);
+    left: calc(var(--sidebar-w) + var(--sp-6));
   }
 }
