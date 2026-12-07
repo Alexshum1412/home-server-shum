@@ -48,3 +48,4 @@ Desktop.ini
 
 # Worktrees of parallel agent runs
 .claude/worktrees/
+artifacts/shots/

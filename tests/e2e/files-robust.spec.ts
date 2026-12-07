@@ -90,6 +90,7 @@ test.describe('photos: adding in bulk', () => {
     await add.setInputFiles(jpeg('со-следами.jpg', photoWithNotes(31)));
     await expect(page.getByRole('status').filter({ hasText: 'Загружено 1 файл.' })).toBeVisible();
     await page.getByRole('button', { name: 'Убрать из списка' }).click();
+    await page.getByText('Настройки загрузки').click();
     await strip.uncheck();
     await add.setInputFiles(jpeg('без-очистки.jpg', photoWithNotes(32)));
     await expect(page.getByRole('status').filter({ hasText: /Загружено 1 файл|пропущено/ })).toBeVisible();

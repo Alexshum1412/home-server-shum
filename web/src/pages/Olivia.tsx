@@ -418,23 +418,26 @@ export function OliviaThread(props: { onBack: () => void }) {
         <div class="thread__title">
           <h2 class="thread__name">Оливия</h2>
           <p class="thread__members" role="status">
-            {busy ? (working !== '' ? working : 'печатает…') : 'помощница семьи · на домашнем компьютере'}
+            {busy ? (working !== '' ? working : 'печатает…') : 'помощница семьи'}
           </p>
         </div>
         <div class="thread__actions">
           {info?.models.smart.available ? (
-            <label
-              class="thread__smart"
-              title="Умный режим: большая модель отвечает лучше и подробнее, но медленнее"
+            <button
+              type="button"
+              class={smart ? 'mode-pill mode-pill--on' : 'mode-pill'}
+              aria-pressed={smart}
+              disabled={busy}
+              title={
+                smart
+                  ? 'Умный режим: большая модель, отвечает подробнее, но медленнее. Нажмите — будет быстрее.'
+                  : 'Быстрый режим: короткие ответы сразу. Нажмите — будет подробнее.'
+              }
+              onClick={() => setSmart(!smart)}
             >
-              <input
-                type="checkbox"
-                checked={smart}
-                disabled={busy}
-                onChange={(event) => setSmart(event.currentTarget.checked)}
-              />
-              <span>Умный режим</span>
-            </label>
+              <span class="visually-hidden">Умный режим: </span>
+              <span aria-hidden="true">{smart ? 'Умно' : 'Быстро'}</span>
+            </button>
           ) : null}
           <button type="button" class="button button--quiet" disabled={busy} onClick={() => void clear()}>
             <Trash2 size={20} aria-hidden="true" />

@@ -89,18 +89,32 @@ h3 {
 }
 
 .sidenav__link[aria-current="page"] {
-  background: linear-gradient(90deg, var(--c-selected), transparent 92%);
+  background: var(--c-selected);
+  color: var(--c-text);
 }
 
-.sidenav__link[aria-current="page"]::before {
-  position: absolute;
-  top: 22%;
-  bottom: 22%;
-  left: -0.75rem;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent-bg);
-  content: "";
+.sidenav__link[aria-current="page"] svg {
+  color: var(--c-accent);
+}
+
+/* «Подсказки» in the sidebar lines up with the menu under it */
+@media (min-width: 48rem) {
+  .shell__header .help-button {
+    justify-content: flex-start;
+    width: 100%;
+    padding-inline: var(--sp-3);
+    color: var(--c-text-muted);
+    font-weight: var(--fw-medium);
+  }
+}
+
+/* Home tiles: one height per row, so the grid reads as one even block */
+.home-tiles__list > li {
+  display: flex;
+}
+
+.home-tile {
+  flex: 1;
 }
 
 .tabbar {
@@ -831,5 +845,206 @@ h3 {
   .limits__bar {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+}
+
+/* --- Motion and touch: quick, soft, never jumpy ------------------------------------------------------------------
+   Presses answer at once with a small scale-down (ease-out, under 200 ms); hovers only where there is a mouse,
+   so a tapped tile on a phone does not stay lit; pages fade in instead of popping. */
+
+.button,
+.home-tile,
+.card--link,
+.conv,
+.chip,
+.mode-pill,
+.gallery__item,
+.segmented button,
+.sidenav__link,
+.tabbar__link,
+.section-tabs__link {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.button {
+  transition:
+    background-color 160ms var(--ease-out-strong),
+    border-color 160ms var(--ease-out-strong),
+    color 160ms var(--ease-out-strong),
+    box-shadow 160ms var(--ease-out-strong),
+    transform 160ms var(--ease-out-strong);
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.home-tile,
+.card--link,
+.gallery__item,
+.conv {
+  transition:
+    background-color 180ms var(--ease-out-strong),
+    border-color 180ms var(--ease-out-strong),
+    transform 180ms var(--ease-out-strong);
+}
+
+.home-tile:active,
+.card--link:active,
+.gallery__item:active {
+  transform: scale(0.98);
+}
+
+.tabbar__link svg {
+  transition:
+    background-color 200ms var(--ease-out-strong),
+    transform 160ms var(--ease-out-strong);
+}
+
+.tabbar__link:active svg {
+  transform: scale(0.9);
+}
+
+/* touch screens: hover colours would stick after a tap */
+@media (hover: none) {
+  .home-tile:hover {
+    border-color: var(--hairline);
+    background: var(--surface-bg);
+  }
+
+  .card:hover {
+    border-color: var(--hairline);
+  }
+
+  .sidenav__link:not([aria-current="page"]):hover {
+    background: none;
+    color: var(--c-text-muted);
+  }
+}
+
+.home-tile {
+  border-color: var(--hairline);
+  background: var(--surface-bg);
+  box-shadow: var(--edge);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-tile:hover {
+    border-color: color-mix(in srgb, var(--c-accent) 38%, var(--hairline));
+    background: var(--surface-bg);
+  }
+}
+
+/* a page fades in when it opens (opacity only: a transform here would break the fixed chat screen) */
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.page {
+  animation: page-in 200ms var(--ease-out-strong) both;
+}
+
+/* phones: 16 px in fields, or iOS zooms the whole page in when one is tapped */
+@media (max-width: 47.99rem) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}
+
+/* «Умно / Быстро» in Olivia's header */
+.mode-pill {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--c-text-muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease-out-strong),
+    color 160ms var(--ease-out-strong),
+    transform 160ms var(--ease-out-strong);
+}
+
+.mode-pill--on {
+  border-color: transparent;
+  background: var(--c-selected);
+  color: var(--c-accent);
+}
+
+.mode-pill:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.mode-pill:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    animation: none;
+  }
+
+  .button:active:not(:disabled),
+  .home-tile:active,
+  .card--link:active,
+  .gallery__item:active,
+  .mode-pill:active:not(:disabled),
+  .tabbar__link:active svg {
+    transform: none;
+  }
+}
+
+/* Photos: the upload settings fold away under one line */
+.upload-options-box {
+  border-color: var(--hairline);
+  background: transparent;
+}
+
+.upload-options-box > .disclosure__summary {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.upload-options-box > .disclosure__summary .meta {
+  overflow: hidden;
+  font-weight: var(--fw-regular, 400);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-options-box > .upload-options {
+  margin: 0;
+  padding: 0 var(--sp-4) var(--sp-4);
+}
+
+/* Phones: the page intro is quieter and shorter, so the page's own content starts higher */
+@media (max-width: 47.99rem) {
+  .page-header__lead {
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+  }
+
+  /* the section tabs scroll sideways: the edge fades so a cut tab reads as «there is more» */
+  .section-tabs {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2rem), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 2rem), transparent);
+    scrollbar-width: none;
+  }
+
+  .section-tabs::-webkit-scrollbar {
+    display: none;
   }
 }

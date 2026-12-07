@@ -32,5 +32,7 @@ export default defineConfig({
     environment: 'node',
     testTimeout: 15_000,
     pool: 'forks',
+    // This PC is also the family server: at most two test processes, so the portal and the films keep running smoothly.
+    maxWorkers: 2,
   },
 });

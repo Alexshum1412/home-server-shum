@@ -161,9 +161,9 @@ export function FreeModels() {
           <dd>{short(d.today.tokens)}</dd>
         </div>
         <div class="stats__item">
-          <dt>Ключи провайдеров</dt>
+          <dt>Рабочих ключей</dt>
           <dd>
-            {d.keys.healthy} из {d.keys.total} работают
+            {d.keys.healthy} из {d.keys.total}
           </dd>
         </div>
       </dl>

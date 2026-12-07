@@ -19,7 +19,8 @@ export default defineConfig({
   testDir: 'tests/e2e',
   outputDir: 'test-results',
   fullyParallel: false,
-  workers: 2,
+  // One browser at a time: the PC running the tests is the family server itself.
+  workers: 1,
   // A runner crash on this PC (the Windows antivirus engine and the memory service crash now and then) must not
   // fail a test that is fine; a test that only passes on retry is listed as «flaky».
   retries: 1,

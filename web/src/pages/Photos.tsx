@@ -629,66 +629,74 @@ export function PhotosPage() {
           Корзина
         </button>
       </div>
-      <div class="upload-options">
-        <div class="upload-options__row">
-          <label class="field__label" htmlFor={`${ids}-dest`}>
-            Куда добавить
+      <details class="disclosure upload-options-box">
+        <summary class="disclosure__summary">
+          Настройки загрузки
+          <span class="meta">
+            {dest === '' ? 'по месяцам' : dest === NEW_ALBUM ? 'в новый альбом' : `в альбом «${dest}»`}
+          </span>
+        </summary>
+        <div class="upload-options">
+          <div class="upload-options__row">
+            <label class="field__label" htmlFor={`${ids}-dest`}>
+              Куда добавить
+            </label>
+            <select
+              id={`${ids}-dest`}
+              class="field__input"
+              value={dest}
+              disabled={uploading}
+              onChange={(event) => setDest(event.currentTarget.value)}
+            >
+              <option value="">По месяцам (по дате съёмки)</option>
+              {albumList.map((a) => (
+                <option key={a.name} value={a.name}>
+                  Альбом «{a.name}»
+                </option>
+              ))}
+              <option value={NEW_ALBUM}>Новый альбом…</option>
+            </select>
+            {dest === NEW_ALBUM ? (
+              <>
+                <label class="visually-hidden" htmlFor={`${ids}-new`}>
+                  Название нового альбома
+                </label>
+                <input
+                  id={`${ids}-new`}
+                  class="field__input"
+                  placeholder="Название альбома"
+                  maxLength={60}
+                  value={newAlbum}
+                  disabled={uploading}
+                  onInput={(event) => setNewAlbum(event.currentTarget.value)}
+                />
+              </>
+            ) : null}
+          </div>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={strip}
+              disabled={uploading}
+              onChange={(event) => setStrip(event.currentTarget.checked)}
+            />
+            Убирать место съёмки и сведения о камере (только в JPEG)
           </label>
-          <select
-            id={`${ids}-dest`}
-            class="field__input"
-            value={dest}
-            disabled={uploading}
-            onChange={(event) => setDest(event.currentTarget.value)}
-          >
-            <option value="">По месяцам (по дате съёмки)</option>
-            {albumList.map((a) => (
-              <option key={a.name} value={a.name}>
-                Альбом «{a.name}»
-              </option>
-            ))}
-            <option value={NEW_ALBUM}>Новый альбом…</option>
-          </select>
-          {dest === NEW_ALBUM ? (
-            <>
-              <label class="visually-hidden" htmlFor={`${ids}-new`}>
-                Название нового альбома
-              </label>
-              <input
-                id={`${ids}-new`}
-                class="field__input"
-                placeholder="Название альбома"
-                maxLength={60}
-                value={newAlbum}
-                disabled={uploading}
-                onInput={(event) => setNewAlbum(event.currentTarget.value)}
-              />
-            </>
-          ) : null}
+          <p class="meta">
+            Фотографии других форматов (HEIC, PNG, видео) сохраняются как есть, вместе со всем, что в них
+            записано.
+          </p>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={check}
+              disabled={uploading}
+              onChange={(event) => setCheck(event.currentTarget.checked)}
+            />
+            Пропускать то, что уже есть на сервере (одинаковые файлы)
+          </label>
         </div>
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={strip}
-            disabled={uploading}
-            onChange={(event) => setStrip(event.currentTarget.checked)}
-          />
-          Убирать место съёмки и сведения о камере (только в JPEG)
-        </label>
-        <p class="meta">
-          Фотографии других форматов (HEIC, PNG, видео) сохраняются как есть, вместе со всем, что в них
-          записано.
-        </p>
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={check}
-            disabled={uploading}
-            onChange={(event) => setCheck(event.currentTarget.checked)}
-          />
-          Пропускать то, что уже есть на сервере (одинаковые файлы)
-        </label>
-      </div>
+      </details>
       <UploadPanel
         snapshot={snapshot}
         onStop={() => uploader.stop()}
