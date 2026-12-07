@@ -205,13 +205,15 @@ export function createExtras(deps: ExtrasDeps) {
         const snapshot = collector.snapshot('admin');
         if (snapshot.overall.level !== 'ok') lines.push(`Сервер: ${snapshot.overall.text}`);
         const found = await incidents.since(since);
-        if (found.length > 0)
-          lines.push(
-            `За сутки происшествий: ${found.length} (${found
-              .slice(0, 3)
-              .map((i) => i.title)
-              .join('; ')})`,
-          );
+        if (found.length > 0) {
+          // The same event many times is one line with a count: «Сервер выключился не штатно — 3 раза».
+          const counts = new Map<string, number>();
+          for (const item of found) counts.set(item.title, (counts.get(item.title) ?? 0) + 1);
+          const parts = [...counts.entries()]
+            .slice(0, 3)
+            .map(([title, n]) => (n > 1 ? `${title} — ${n} раза` : title));
+          lines.push(`За сутки: ${parts.join('; ')}`);
+        }
         const soon = (await diskHistory.forecast()).find((f) => f.daysLeft !== null && f.daysLeft < 30);
         if (soon)
           lines.push(

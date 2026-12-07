@@ -18,6 +18,7 @@ import type {
 } from '../../../shared/api.ts';
 import { apiGet, apiPost, NO_CONNECTION, toFailure } from '../api.ts';
 import { PosterCard } from '../cinema/Poster.tsx';
+import { RichText } from '../components/RichText.tsx';
 import { formatBytes } from '../lib/format.ts';
 import { navigate } from '../router.ts';
 
@@ -461,8 +462,8 @@ export function OliviaThread(props: { onBack: () => void }) {
               <li key={turn.id} class="msgs__item olivia-turn">
                 <div class={`msg${mine ? ' msg--mine' : ''}${grouped ? ' msg--grouped' : ''}`}>
                   <div class="msg__bubble">
-                    <p class="msg__text">
-                      {turn.text}
+                    <div class="msg__text">
+                      {mine ? turn.text : <RichText text={turn.text} />}
                       {turn.streaming && turn.text === '' ? (
                         <span class="typing" role="img" aria-label="Оливия печатает">
                           <i />
@@ -470,7 +471,7 @@ export function OliviaThread(props: { onBack: () => void }) {
                           <i />
                         </span>
                       ) : null}
-                    </p>
+                    </div>
                     {turn.cards && turn.cards.length > 0 ? (
                       <div class="olivia-turn__cards">
                         {turn.cards.map((card, cardIndex) => (

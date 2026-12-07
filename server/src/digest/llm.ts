@@ -1,3 +1,4 @@
+import { cleanAnswer } from '../olivia/answer.ts';
 import type { BigModel } from '../olivia/big-model.ts';
 import { type ExternalLlm, externalHeaders } from '../olivia/chat.ts';
 import { llamaHeaders } from '../olivia/llm-key.ts';
@@ -50,8 +51,10 @@ async function chat(
     });
     if (!response.ok) return null;
     const body = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
-    const text = String(body.choices?.[0]?.message?.content ?? '').trim();
-    return text === '' ? null : text.replace(/https?:\/\/\S+/g, '').slice(0, 1500);
+    const raw = String(body.choices?.[0]?.message?.content ?? '');
+    // Reasoning, English and a text cut by the limit are refused: the next model or the template takes over.
+    const text = cleanAnswer(raw.replace(/https?:\/\/\S+/g, ''), { russian: true, maybeCut: true });
+    return text === '' ? null : text.slice(0, 1500);
   } catch {
     return null;
   }
@@ -70,13 +73,14 @@ export function createDigestLlm(options: DigestLlmOptions) {
   const free = async (system: string, prompt: string, maxTokens: number): Promise<string | null> => {
     const external = options.external;
     if (!external?.enabled()) return null;
-    return chat(external.url, undefined, prompt, 60_000, fetchImpl, system, maxTokens, {
+    return chat(external.url, undefined, prompt, 60_000, fetchImpl, system, Math.max(maxTokens, 1200), {
       headers: await externalHeaders(external),
       model: external.model,
     });
   };
   const generate = async (system: string, prompt: string, maxTokens: number): Promise<string | null> => {
-    const outside = await free(system, prompt, maxTokens);
+    // The router picks another model on the second try when the first only thought aloud.
+    const outside = (await free(system, prompt, maxTokens)) ?? (await free(system, prompt, maxTokens));
     if (outside) return outside;
     const address = sessionAddress ?? options.quickUrl;
     if (!address) return null;

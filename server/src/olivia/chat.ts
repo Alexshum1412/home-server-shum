@@ -5,6 +5,7 @@ import type { StoredUser } from '../auth/users.ts';
 import { createSerialQueue, readJsonFile, writeJsonAtomic } from '../lib/json-store.ts';
 import type { Clock } from '../lib/time.ts';
 import { reportIntent } from '../reports/service.ts';
+import { cleanAnswer } from './answer.ts';
 import type { Assistant } from './assistant/assistant.ts';
 import { routeByRules } from './assistant/router.ts';
 import type { BigModel } from './big-model.ts';
@@ -79,18 +80,7 @@ export async function externalHeaders(external: ExternalLlm | undefined): Promis
  * itself; if it is nothing but reasoning, an empty string is returned and the next model is asked.
  */
 export function cleanFreeAnswer(raw: string): string {
-  let text = raw.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '');
-  const closing = text.search(/<\/think(?:ing)?>/i);
-  if (closing >= 0) {
-    const tail = text
-      .slice(closing)
-      .replace(/<\/think(?:ing)?>/gi, '')
-      .trim();
-    text = tail;
-  }
-  text = text.replace(/<\/?think(?:ing)?>/gi, '').trim();
-  if (/^(thinking|reasoning|рассуждени[ея]|размышлени[ея])\b[\s:.]/i.test(text)) return '';
-  return text.replace(/^(?:Оливия|Olivia)\s*:\s*/i, '');
+  return cleanAnswer(raw);
 }
 
 export async function* streamChat(
@@ -423,7 +413,7 @@ export function createOliviaChat(options: {
             clearTimeout(timer);
           }
           if (model === 'free') {
-            out = cleanFreeAnswer(out);
+            out = cleanAnswer(out, { russian: /[А-Яа-яЁё]/.test(asked) });
             if (out !== '') opts.onToken?.(out);
           }
           return { out: out.trim(), model };

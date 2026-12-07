@@ -5,6 +5,7 @@
  * files into the person's own folders, show the digest, the tasks of the day and the state of the server, and carries the
  * portal's notifications to the phone. Everything stays plain text: no markup that a name or a link could break.
  */
+
 import { randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -15,6 +16,7 @@ import type { Dossier } from '../family/dossier.ts';
 import type { FamilyQuestion } from '../family/questions.ts';
 import { GUEST_DAILY_MESSAGES, GUEST_TOPICS, type Guest, type Guests } from '../guests/guests.ts';
 import type { Clock } from '../lib/time.ts';
+import { markdownToTelegramHtml } from '../olivia/answer.ts';
 import type { OliviaChat } from '../olivia/chat.ts';
 import type { ProfileStore } from '../profile/profiles.ts';
 
@@ -569,7 +571,7 @@ export function createTelegramBot(deps: BotDeps) {
           extra.rows.length > 0 ? extra.rows : undefined,
         );
       } else {
-        await send(chatId, result.text);
+        await send(chatId, markdownToTelegramHtml(result.text), undefined, true);
       }
     } catch (error) {
       deps.onError?.(`Бот Telegram: ответ не получился: ${String(error)}`);
@@ -1104,7 +1106,12 @@ export function createTelegramBot(deps: BotDeps) {
     const stop = typing(chatId);
     try {
       const result = await deps.chat.converse(guestUser(guest), text, { smart: false, guest: true });
-      await send(chatId, result.kind === 'tool' ? result.answer.reply : result.text);
+      await send(
+        chatId,
+        result.kind === 'tool' ? result.answer.reply : markdownToTelegramHtml(result.text),
+        undefined,
+        result.kind !== 'tool',
+      );
     } catch (error) {
       deps.onError?.(`Бот Telegram: ответ гостю не получился: ${String(error)}`);
       await send(chatId, 'Не получилось ответить. Попробуйте ещё раз чуть позже.');
