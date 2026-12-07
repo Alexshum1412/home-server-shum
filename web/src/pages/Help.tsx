@@ -4,6 +4,7 @@ import { CopyField } from '../components/CopyField.tsx';
 import { ErrorState } from '../components/ErrorState.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { Loading } from '../components/Skeleton.tsx';
+import { WhatsNewHistory } from '../components/WhatsNew.tsx';
 import { useResource } from '../hooks/useResource.ts';
 import { useIsAdmin } from '../state.tsx';
 
@@ -238,6 +239,7 @@ export function HelpPage() {
       />
       {addresses}
       <Limits hasLanAddress={Boolean(connection.data?.lanUrl)} />
+      <WhatsNewHistory />
     </div>
   );
 }

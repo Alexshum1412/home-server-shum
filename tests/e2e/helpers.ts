@@ -14,6 +14,7 @@ export async function signIn(
     await page.addInitScript(() => {
       try {
         localStorage.setItem('fs-tour-seen-v1', '1');
+        localStorage.setItem('fs-whatsnew-seen', '9999');
       } catch {
         // no storage: the tour is simply offered
       }

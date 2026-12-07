@@ -1154,3 +1154,58 @@ h3 {
   height: 100%;
   object-fit: cover;
 }
+
+/* «Что нового» on the home page after an update */
+.whatsnew {
+  padding: var(--sp-4);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 30%, var(--hairline));
+  border-radius: var(--r-lg);
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--c-accent) 12%, transparent), transparent 60%),
+    var(--surface-bg);
+  animation: page-in 260ms var(--ease-out-strong) both;
+}
+
+.whatsnew__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.whatsnew__icon {
+  color: var(--c-accent);
+}
+
+.whatsnew__title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+
+.whatsnew__close {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--c-text-muted);
+  cursor: pointer;
+}
+
+.whatsnew__list {
+  display: grid;
+  gap: 6px;
+  margin: var(--sp-2) 0 var(--sp-3);
+  padding-left: 1.2rem;
+  color: var(--c-text);
+}
+
+.whatsnew__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}

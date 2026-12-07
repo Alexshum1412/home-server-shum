@@ -28,6 +28,7 @@ import { ServiceCard } from '../components/ServiceCard.tsx';
 import { Skeleton } from '../components/Skeleton.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { TechDetail } from '../components/TechDetail.tsx';
+import { WhatsNewCard } from '../components/WhatsNew.tsx';
 import { useNow } from '../hooks/useNow.ts';
 import type { PollingResult } from '../hooks/usePolling.ts';
 import { useResource } from '../hooks/useResource.ts';
@@ -378,6 +379,7 @@ export function HomePage() {
         <p class="home-hero__date">{formatLongDate(now)}</p>
       </div>
       <AlertList alerts={alerts} compact />
+      <WhatsNewCard />
       <HomeTiles />
       <TodayEvents now={now} />
       <TodayTasks now={now} />
