@@ -2037,3 +2037,69 @@ fieldset.chips.chips--set.chips--bar {
   min-width: 0;
   border-width: 0 0 1px;
 }
+
+/* --- Voice messages -------------------------------------------------------------------------------------------- */
+
+.composer {
+  position: relative;
+}
+
+.voice-bar {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: inherit;
+  background: inherit;
+  background-color: var(--c-surface);
+  animation: voice-in 180ms var(--ease-out-strong, ease-out);
+}
+
+.voice-bar__dot {
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+.voice-bar__time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.voice-bar__hint {
+  flex: 1;
+  color: var(--c-text-muted);
+  font-size: 0.875rem;
+}
+
+.composer__notice {
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--c-text-muted);
+  font-size: 0.875rem;
+}
+
+@keyframes voice-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-bar,
+  .voice-bar__dot {
+    animation: none;
+  }
+}

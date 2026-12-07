@@ -66,11 +66,16 @@ const AUDIO_TYPES: Record<string, string> = {
   '.flac': 'audio/flac',
 };
 
+const VOICE_TYPES: Record<string, string> = { '.weba': 'audio/webm', '.m4a': 'audio/mp4' };
+
 /** What a stored attachment is, by its content first and its name second. */
 export function classifyAttachment(name: string, head: Buffer): { kind: ChatAttachmentKind; mime: string } {
   const sniffed = sniffMedia(head);
+  const ext = path.extname(name).toLowerCase();
+  // A voice message from the browser is WebM or MP4 inside: by content it looks like a video, the name says audio.
+  if (sniffed?.kind === 'video' && VOICE_TYPES[ext]) return { kind: 'audio', mime: VOICE_TYPES[ext] };
   if (sniffed) return sniffed;
-  const audio = AUDIO_TYPES[path.extname(name).toLowerCase()];
+  const audio = AUDIO_TYPES[ext] ?? VOICE_TYPES[ext];
   if (audio) return { kind: 'audio', mime: audio };
   return { kind: 'file', mime: 'application/octet-stream' };
 }

@@ -5,6 +5,7 @@ import {
   Download,
   FileText,
   Forward,
+  Mic,
   Paperclip,
   Pencil,
   Phone,
@@ -38,6 +39,7 @@ import { Avatar } from './Avatar.tsx';
 import { useChat } from './ChatProvider.tsx';
 import { GroupDialog } from './Dialogs.tsx';
 import { dayLabel, formatClock, sameDay, splitLinks } from './format.ts';
+import { clock, useVoiceRecorder, voiceSupported } from './VoiceRecorder.ts';
 
 const PAGE = 40;
 const NEAR_BOTTOM_PX = 140;
@@ -167,6 +169,21 @@ export function Thread(props: {
   const [pinned, setPinned] = useState<ChatPinned | null>(null);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   const chatList = useChat().list;
+  const voice = useVoiceRecorder((file) => {
+    const item: Pending = {
+      clientId: newClientId(),
+      text: '',
+      replyTo: null,
+      file,
+      progress: 0,
+      failed: null,
+      at: new Date().toISOString(),
+    };
+    setPending((current) => [...current, item]);
+    stick.current = true;
+    void deliver(item);
+  });
+  const canVoice = voiceSupported();
 
   // Escape closes the menu and the forward window.
   useEffect(() => {
@@ -839,11 +856,44 @@ export function Thread(props: {
           }}
           onKeyDown={onKey}
         />
-        <button type="submit" class="button button--primary composer__send" disabled={text.trim() === ''}>
-          <SendHorizontal size={22} aria-hidden="true" />
-          <span class="visually-hidden">Отправить</span>
-        </button>
+        {text.trim() === '' && canVoice && !editing ? (
+          <button
+            type="button"
+            class="button button--primary composer__send composer__mic"
+            onClick={() => void voice.start()}
+          >
+            <Mic size={22} aria-hidden="true" />
+            <span class="visually-hidden">Записать голосовое сообщение</span>
+          </button>
+        ) : (
+          <button type="submit" class="button button--primary composer__send" disabled={text.trim() === ''}>
+            <SendHorizontal size={22} aria-hidden="true" />
+            <span class="visually-hidden">Отправить</span>
+          </button>
+        )}
+        {voice.state.phase === 'recording' ? (
+          <div class="voice-bar" role="status">
+            <span class="voice-bar__dot" aria-hidden="true" />
+            <span class="voice-bar__time">{clock(voice.state.seconds)}</span>
+            <span class="voice-bar__hint">Идёт запись</span>
+            <button type="button" class="button button--quiet" onClick={voice.cancel}>
+              Отмена
+            </button>
+            <button type="button" class="button button--primary composer__send" onClick={voice.send}>
+              <SendHorizontal size={22} aria-hidden="true" />
+              <span class="visually-hidden">Отправить голосовое</span>
+            </button>
+          </div>
+        ) : null}
       </form>
+      {voice.state.phase === 'denied' ? (
+        <p class="composer__notice" role="alert">
+          {voice.state.message}{' '}
+          <button type="button" class="text-link" onClick={voice.dismiss}>
+            Понятно
+          </button>
+        </p>
+      ) : null}
       {menu ? (
         // biome-ignore lint/a11y/noStaticElementInteractions: a tap outside closes the menu; Escape closes it from the keyboard
         // biome-ignore lint/a11y/useKeyWithClickEvents: a tap outside closes the menu; Escape closes it from the keyboard
