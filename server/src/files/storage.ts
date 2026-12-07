@@ -36,6 +36,11 @@ export class StorageError extends Error {
 export interface StorageOptions {
   filesRoot: string;
   photosRoot: string;
+  /**
+   * The same place on the other disks of the server («C:\FamilyData\Media» → «D:\FamilyData\Media»). Everything is
+   * shown as one tree; new files go to the disk with the most free room. Empty: one disk, as before.
+   */
+  pool?: (primary: string) => string[];
   /** The family media library (cinema, music, books) and the comics folder: shared places, no personal part. */
   mediaRoot?: string;
   comicsRoot?: string;
@@ -223,7 +228,8 @@ export function createStorage(options: StorageOptions) {
       : path.join(rootDir(root), 'users', username);
   }
 
-  function trashDir(root: StorageRoot, space: StorageSpace, username: string): string {
+  function trashDir(root: StorageRoot, space: StorageSpace, username: string, base?: string): string {
+    if (base && base !== spaceDir(root, space, username)) return path.join(base, '.trash-pool');
     if (isLibrary(root)) return path.join(rootDir(root), '.trash');
     return space === 'shared'
       ? path.join(rootDir(root), '.trash', 'shared')
@@ -241,9 +247,98 @@ export function createStorage(options: StorageOptions) {
     return parts;
   }
 
-  /** Absolute path of a location; refuses anything outside the space, also through links. */
+  /** The space on every disk of the pool, the configured one first. */
+  function spaceDirs(root: StorageRoot, space: StorageSpace, username: string): string[] {
+    const primary = rootDir(root);
+    const own = spaceDir(root, space, username);
+    const rel = path.relative(primary, own);
+    return [own, ...(options.pool?.(primary) ?? []).map((other) => path.join(other, rel))];
+  }
+
+  const exists = (p: string) =>
+    fsp.lstat(p).then(
+      (stat) => !stat.isSymbolicLink(),
+      () => false,
+    );
+
+  /** Absolute path of a location on whichever disk has it (the configured one first); refuses anything outside. */
   async function resolve(loc: Location, username: string, mustExist = true): Promise<string> {
-    const base = spaceDir(loc.root, loc.space, username);
+    const all = spaceDirs(loc.root, loc.space, username);
+    if (all.length > 1) {
+      const parts = splitPath(loc.path);
+      for (const base of all.slice(1)) {
+        if (parts.length > 0 && (await exists(path.join(base, ...parts))))
+          return resolveIn(base, loc, mustExist);
+      }
+    }
+    return resolveIn(all[0] as string, loc, mustExist);
+  }
+
+  /** The folder `loc` on every disk where it is. */
+  async function foldersOf(loc: Location, username: string): Promise<string[]> {
+    const parts = splitPath(loc.path);
+    const found: string[] = [];
+    for (const [i, base] of spaceDirs(loc.root, loc.space, username).entries()) {
+      // the top of the space always exists on the configured disk (it is made on first use)
+      if ((i === 0 && parts.length === 0) || (await exists(path.join(base, ...parts)))) {
+        found.push(await resolveIn(base, loc, true));
+      }
+    }
+    // nothing usable: the configured disk answers (with «нет такого» or «доступ запрещён» for a link out of the space)
+    if (found.length === 0) found.push(await resolveIn(spaceDir(loc.root, loc.space, username), loc, true));
+    return found;
+  }
+
+  /**
+   * The folder `loc` on the disk where a new file of `needBytes` should go: the one with the most free room. The folder
+   * is made there when it is only on another disk, so a family member never sees which disk holds what.
+   */
+  async function writeDir(
+    loc: Location,
+    username: string,
+    needBytes = 0,
+  ): Promise<{ dir: string; base: string }> {
+    const all = spaceDirs(loc.root, loc.space, username);
+    const parts = splitPath(loc.path);
+    if (all.length === 1) return { dir: await resolve(loc, username), base: all[0] as string };
+    // the folder must exist somewhere (a new folder is made by «Новая папка», not by an upload)
+    if (
+      parts.length > 0 &&
+      !(await Promise.all(all.map((b) => exists(path.join(b, ...parts))))).some(Boolean)
+    ) {
+      throw new StorageError(404, 'not_found', 'Такой папки нет.');
+    }
+    let best = all[0] as string;
+    let bestFree = -1;
+    for (const base of all) {
+      // a disk that is not plugged in is skipped (its drive letter has no root)
+      if (!(await exists(path.parse(base).root))) continue;
+      const free = (await options.freeBytes(base).catch(() => null)) ?? 0;
+      if (free > bestFree) {
+        best = base;
+        bestFree = free;
+      }
+    }
+    if (bestFree >= 0 && bestFree - needBytes < options.minFreeBytes) best = all[0] as string;
+    await fsp.mkdir(path.join(best, ...parts), { recursive: true });
+    return { dir: await resolveIn(best, loc, true), base: best };
+  }
+
+  /** A name that is free in the folder on every disk (two files of one name on two disks would hide each other). */
+  async function freeName(loc: Location, username: string, name: string): Promise<string> {
+    const dirs = spaceDirs(loc.root, loc.space, username).map((b) => path.join(b, ...splitPath(loc.path)));
+    if (dirs.length === 1) return name;
+    const ext = path.extname(name);
+    const stem = name.slice(0, name.length - ext.length);
+    for (let n = 1; n < 1000; n += 1) {
+      const candidate = n === 1 ? name : `${stem} (${n})${ext}`;
+      if (!(await Promise.all(dirs.map((d) => exists(path.join(d, candidate))))).some(Boolean))
+        return candidate;
+    }
+    return name;
+  }
+
+  async function resolveIn(base: string, loc: Location, mustExist: boolean): Promise<string> {
     await fsp.mkdir(base, { recursive: true });
     const full = path.join(base, ...splitPath(loc.path));
     const realBase = await fsp.realpath(base);
@@ -296,7 +391,9 @@ export function createStorage(options: StorageOptions) {
   const trashQueues = new Map<string, Promise<unknown>>();
 
   /** Beside the trash, not inside it: the folder the owner opens stays exactly what the portal moved there. */
-  function trashIndexFile(root: StorageRoot, space: StorageSpace, username: string): string {
+  function trashIndexFile(root: StorageRoot, space: StorageSpace, username: string, base?: string): string {
+    if (base && base !== spaceDir(root, space, username))
+      return path.join(base, '.trash-pool', '.index.json');
     return path.join(
       rootDir(root),
       '.index',
@@ -342,29 +439,34 @@ export function createStorage(options: StorageOptions) {
     spaceDir,
 
     async list(loc: Location, username: string): Promise<FileEntry[]> {
-      const dir = await resolve(loc, username);
-      const stat = await fsp.stat(dir);
-      if (!stat.isDirectory()) throw new StorageError(400, 'not_a_folder', 'Это не папка.');
-      const names = await fsp.readdir(dir);
+      const dirs = await foldersOf(loc, username);
+      if (!(await fsp.stat(dirs[0] as string)).isDirectory())
+        throw new StorageError(400, 'not_a_folder', 'Это не папка.');
       const entries: FileEntry[] = [];
-      const nameSet = new Set(names);
-      for (const name of names) {
-        if (name.startsWith('.')) continue; // partial downloads, uploads in progress
-        // The torrent client keeps «name.aria2» beside «name» while it works on it (or seeds it): not a file of the family.
-        if (name.endsWith('.aria2') && nameSet.has(name.slice(0, -'.aria2'.length))) continue;
-        try {
-          const s = await fsp.lstat(path.join(dir, name));
-          if (s.isSymbolicLink()) continue;
-          let thumb = false;
-          if (loc.root === 'photos' && s.isFile()) {
-            thumb = await fsp
-              .access(this.thumbPath(loc, username, name))
-              .then(() => true)
-              .catch(() => false);
+      const seen = new Set<string>();
+      for (const dir of dirs) {
+        const names = await fsp.readdir(dir).catch(() => [] as string[]);
+        const nameSet = new Set(names);
+        for (const name of names) {
+          if (seen.has(name.toLowerCase())) continue; // a folder on two disks is one folder
+          seen.add(name.toLowerCase());
+          if (name.startsWith('.')) continue; // partial downloads, uploads in progress
+          // The torrent client keeps «name.aria2» beside «name» while it works on it (or seeds it): not a file of the family.
+          if (name.endsWith('.aria2') && nameSet.has(name.slice(0, -'.aria2'.length))) continue;
+          try {
+            const s = await fsp.lstat(path.join(dir, name));
+            if (s.isSymbolicLink()) continue;
+            let thumb = false;
+            if (loc.root === 'photos' && s.isFile()) {
+              thumb = await fsp
+                .access(this.thumbPath(loc, username, name))
+                .then(() => true)
+                .catch(() => false);
+            }
+            entries.push(entryOf(name, s, thumb));
+          } catch {
+            // vanished meanwhile
           }
-          entries.push(entryOf(name, s, thumb));
-        } catch {
-          // vanished meanwhile
         }
       }
       return entries.sort((a, b) =>
@@ -398,7 +500,11 @@ export function createStorage(options: StorageOptions) {
     async mkdir(loc: Location, username: string, rawName: string): Promise<string> {
       const name = sanitizeName(rawName);
       if (!name || name.startsWith('.')) throw new StorageError(400, 'bad_name', 'Недопустимое имя папки.');
-      const parent = await resolve(loc, username);
+      for (const dir of await foldersOf(loc, username)) {
+        if (await exists(path.join(dir, name)))
+          throw new StorageError(409, 'exists', 'Папка или файл с таким именем уже есть.');
+      }
+      const parent = (await writeDir(loc, username)).dir;
       const target = path.join(parent, name);
       try {
         await fsp.mkdir(target);
@@ -430,6 +536,15 @@ export function createStorage(options: StorageOptions) {
           throw new StorageError(409, 'exists', 'Папка или файл с таким именем уже есть.');
         }
       }
+      if (stat.isDirectory()) {
+        for (const other of await foldersOf(loc, username)) {
+          if (other === source) continue;
+          const otherTarget = path.join(path.dirname(other), name);
+          if (await exists(otherTarget))
+            throw new StorageError(409, 'exists', 'Папка или файл с таким именем уже есть.');
+          await fsp.rename(other, otherTarget);
+        }
+      }
       await fsp.rename(source, target);
       if (loc.root === 'photos') {
         const parent = loc.path.split('/').slice(0, -1).join('/');
@@ -454,18 +569,25 @@ export function createStorage(options: StorageOptions) {
     /** Moves an item to the space's trash (the portal never deletes for good). */
     async trash(loc: Location, username: string): Promise<string> {
       if (loc.path === '') throw new StorageError(400, 'bad_path', 'Эту папку удалить нельзя.');
-      const source = await resolve(loc, username);
-      const bin = trashDir(loc.root, loc.space, username);
-      await fsp.mkdir(bin, { recursive: true });
+      const sources = await foldersOf(loc, username);
+      const source = sources[0] as string;
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-      const name = await uniqueName(bin, `${stamp} ${path.basename(source)}`);
       const stat = await fsp.stat(source);
-      await fsp.rename(source, path.join(bin, name));
-      await addTrashIndexEntry(trashIndexFile(loc.root, loc.space, username), name, {
-        name: path.basename(source),
-        from: splitPath(loc.path).slice(0, -1).join('/'),
-        at: new Date().toISOString(),
-      });
+      const bases = spaceDirs(loc.root, loc.space, username);
+      let name = '';
+      for (const part of sources) {
+        const base = bases.find((b) => part.startsWith(b + path.sep)) ?? bases[0];
+        const bin = trashDir(loc.root, loc.space, username, base);
+        await fsp.mkdir(bin, { recursive: true });
+        const id = name === '' ? await uniqueName(bin, `${stamp} ${path.basename(source)}`) : name;
+        name = id;
+        await fsp.rename(part, path.join(bin, id));
+        await addTrashIndexEntry(trashIndexFile(loc.root, loc.space, username, base), id, {
+          name: path.basename(source),
+          from: splitPath(loc.path).slice(0, -1).join('/'),
+          at: new Date().toISOString(),
+        });
+      }
       if (loc.space === 'personal') options.quota?.invalidate(username);
       if (loc.root === 'photos') {
         // A preview is a cache of that very picture: it must not outlive it (a later file of the same
@@ -484,40 +606,45 @@ export function createStorage(options: StorageOptions) {
 
     /** What is in the space's trash, newest first. The portal never empties it. */
     async listTrash(root: StorageRoot, space: StorageSpace, username: string): Promise<TrashEntry[]> {
-      const bin = trashDir(root, space, username);
-      let names: string[];
-      try {
-        names = await fsp.readdir(bin);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-        throw error;
-      }
-      const index = await readTrashIndex(trashIndexFile(root, space, username));
       const entries: TrashEntry[] = [];
-      for (const id of names) {
-        if (id.startsWith('.')) continue;
-        const stat = await fsp.lstat(path.join(bin, id)).catch(() => null);
-        if (!stat || stat.isSymbolicLink()) continue;
-        const known = index.entries[id];
-        const stamped = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}) (.+)$/.exec(id);
-        entries.push({
-          id,
-          name: known?.name ?? stamped?.[6] ?? id,
-          type: stat.isDirectory() ? 'dir' : 'file',
-          sizeBytes: stat.isDirectory() ? null : stat.size,
-          deletedAt:
-            known?.at ??
-            (stamped
-              ? new Date(
-                  Number(stamped[1]),
-                  Number(stamped[2]) - 1,
-                  Number(stamped[3]),
-                  Number(stamped[4]),
-                  Number(stamped[5]),
-                ).toISOString()
-              : stat.mtime.toISOString()),
-          from: known?.from ?? null,
-        });
+      const seenIds = new Set<string>();
+      for (const base of spaceDirs(root, space, username)) {
+        const bin = trashDir(root, space, username, base);
+        let names: string[];
+        try {
+          names = await fsp.readdir(bin);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+          throw error;
+        }
+        const index = await readTrashIndex(trashIndexFile(root, space, username, base));
+        for (const id of names) {
+          if (seenIds.has(id)) continue;
+          seenIds.add(id);
+          if (id.startsWith('.')) continue;
+          const stat = await fsp.lstat(path.join(bin, id)).catch(() => null);
+          if (!stat || stat.isSymbolicLink()) continue;
+          const known = index.entries[id];
+          const stamped = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}) (.+)$/.exec(id);
+          entries.push({
+            id,
+            name: known?.name ?? stamped?.[6] ?? id,
+            type: stat.isDirectory() ? 'dir' : 'file',
+            sizeBytes: stat.isDirectory() ? null : stat.size,
+            deletedAt:
+              known?.at ??
+              (stamped
+                ? new Date(
+                    Number(stamped[1]),
+                    Number(stamped[2]) - 1,
+                    Number(stamped[3]),
+                    Number(stamped[4]),
+                    Number(stamped[5]),
+                  ).toISOString()
+                : stat.mtime.toISOString()),
+            from: known?.from ?? null,
+          });
+        }
       }
       return entries.sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''));
     },
@@ -536,12 +663,18 @@ export function createStorage(options: StorageOptions) {
       if (sanitizeName(id) !== id || id.startsWith('.')) {
         throw new StorageError(400, 'bad_name', 'Недопустимое имя.');
       }
-      const bin = trashDir(root, space, username);
-      const source = path.join(bin, id);
-      const stat = await fsp.lstat(source).catch(() => null);
-      if (!stat || stat.isSymbolicLink())
-        throw new StorageError(404, 'not_found', 'Этого в корзине уже нет.');
-      const index = await readTrashIndex(trashIndexFile(root, space, username));
+      const bases = spaceDirs(root, space, username);
+      const parts: Array<{ base: string; source: string }> = [];
+      for (const base of bases) {
+        const candidate = path.join(trashDir(root, space, username, base), id);
+        const there = await fsp.lstat(candidate).catch(() => null);
+        if (there && !there.isSymbolicLink()) parts.push({ base, source: candidate });
+      }
+      const first = parts[0];
+      if (!first) throw new StorageError(404, 'not_found', 'Этого в корзине уже нет.');
+      const source = first.source;
+      const stat = await fsp.lstat(source);
+      const index = await readTrashIndex(trashIndexFile(root, space, username, first.base));
       const known = index.entries[id];
       const stamped = /^\d{8}-\d{4} (.+)$/.exec(id);
       const original = sanitizeName(known?.name ?? stamped?.[1] ?? id) ?? id;
@@ -562,8 +695,14 @@ export function createStorage(options: StorageOptions) {
         throw new StorageError(422, 'blocked_type', BLOCKED_TYPE_MESSAGE);
       }
       const name = await uniqueName(target, original);
-      await fsp.rename(source, path.join(target, name));
-      await dropTrashIndexEntry(trashIndexFile(root, space, username), id);
+      // each part goes back on its own disk, into the same folder
+      const rel = path.relative(spaceDir(root, space, username), target);
+      for (const part of parts) {
+        const home = part.base === spaceDir(root, space, username) ? target : path.join(part.base, rel);
+        await fsp.mkdir(home, { recursive: true });
+        await fsp.rename(part.source, path.join(home, name));
+        await dropTrashIndexEntry(trashIndexFile(root, space, username, part.base), id);
+      }
       if (space === 'personal') options.quota?.invalidate(username);
       return { name, folder };
     },
@@ -588,7 +727,15 @@ export function createStorage(options: StorageOptions) {
       const folder = splitPath(toFolder).join('/');
       if (path.relative(here, target) === '') return { name: path.basename(source), folder };
       const name = await uniqueName(target, path.basename(source));
-      await fsp.rename(source, path.join(target, name));
+      const bases = spaceDirs(loc.root, loc.space, username);
+      const rel = path.relative(bases[0] as string, target);
+      for (const part of await foldersOf(loc, username)) {
+        const base = bases.find((b) => part.startsWith(b + path.sep)) ?? (bases[0] as string);
+        // the item stays on its disk: the target folder is made there when it is only on another one
+        const into = base === bases[0] ? target : path.join(base, rel);
+        await fsp.mkdir(into, { recursive: true });
+        await fsp.rename(part, path.join(into, name));
+      }
       if (loc.root === 'photos') {
         // The previews follow their pictures (they are looked for by folder and name).
         const parent = splitPath(loc.path).slice(0, -1).join('/');
@@ -647,7 +794,7 @@ export function createStorage(options: StorageOptions) {
     },
 
     /** Pieces for the modules that work next to the storage (resumable uploads): the same checks, no second copy of them. */
-    internals: { resolve, ensureSpace, spaceDir },
+    internals: { resolve, ensureSpace, spaceDir, spaceDirs, writeDir, freeName, splitPath },
 
     /** Folder of the previews that belong to the folder `loc` of the photo library. */
     thumbFolder(loc: Location, username: string): string {
@@ -718,7 +865,7 @@ export function createStorage(options: StorageOptions) {
           `Файл слишком большой: не больше ${Math.round(options.maxUploadBytes / 1024 ** 3)} ГБ.`,
         );
       }
-      const dir = await resolve(loc, username);
+      const { dir } = await writeDir(loc, username, declaredBytes);
       await ensureSpace(dir, declaredBytes);
       if (loc.space === 'personal') await options.quota?.check(username, declaredBytes);
       reservedBytes += declaredBytes;
@@ -775,7 +922,7 @@ export function createStorage(options: StorageOptions) {
         if (uploadOptions.expectedSha256 && uploadOptions.expectedSha256 !== sha256) {
           throw new StorageError(422, 'hash_mismatch', 'Файл дошёл с искажением. Передайте его ещё раз.');
         }
-        const finalName = await placeFile(temp, dir, name);
+        const finalName = await placeFile(temp, dir, await freeName(loc, username, name));
         if (loc.space === 'personal') options.quota?.added(username, written);
         if (loc.root === 'photos') {
           const rel = loc.path === '' ? finalName : `${loc.path}/${finalName}`;

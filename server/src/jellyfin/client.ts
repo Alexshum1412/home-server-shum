@@ -153,6 +153,14 @@ export interface JellyfinClient {
   invalidate(): void;
   /** Asks Jellyfin to look for new files now (after a download into the media library). */
   refreshLibrary(): Promise<void>;
+  /**
+   * Adds to every library the same folders on the other disks (one library on every disk). Returns the folders added.
+   * `others` gives, for a folder of a library, the same folder on the other disks.
+   */
+  addPoolPaths(
+    others: (folder: string) => string[],
+    made: (folder: string) => Promise<void>,
+  ): Promise<string[]>;
   /** The picture of an item (a poster), as a ready response to pass on. */
   image(id: string, width: number): Promise<Response>;
   /** The media file as it is on disk, for a browser that can play it; honours a Range header. */
@@ -233,6 +241,7 @@ export function createJellyfinClient(settings: JellyfinSettings): JellyfinClient
       headers?: Record<string, string>;
       signal?: AbortSignal;
       timeoutMs?: number | null;
+      body?: string;
     } = {},
   ): Promise<Response> {
     const key = settings.apiKey();
@@ -251,6 +260,7 @@ export function createJellyfinClient(settings: JellyfinSettings): JellyfinClient
       response = await doFetch(`${settings.baseUrl}${path}`, {
         method: init.method ?? 'GET',
         headers: { Authorization: `MediaBrowser Token="${key}"`, ...init.headers },
+        ...(init.body === undefined ? {} : { body: init.body }),
         signal: signals.length > 0 ? AbortSignal.any(signals) : undefined,
       });
     } catch (error) {
@@ -543,6 +553,29 @@ export function createJellyfinClient(settings: JellyfinSettings): JellyfinClient
         media,
         children,
       };
+    },
+
+    async addPoolPaths(others, made) {
+      const folders = await json<Array<{ Name?: string; Locations?: string[] }>>('/Library/VirtualFolders');
+      const added: string[] = [];
+      for (const folder of folders) {
+        if (!folder.Name) continue;
+        const have = new Set((folder.Locations ?? []).map((l) => l.toLowerCase()));
+        for (const location of folder.Locations ?? []) {
+          for (const extra of others(location)) {
+            if (have.has(extra.toLowerCase())) continue;
+            await made(extra);
+            await call('/Library/VirtualFolders/Paths?refreshLibrary=false', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ Name: folder.Name, PathInfo: { Path: extra } }),
+            });
+            have.add(extra.toLowerCase());
+            added.push(extra);
+          }
+        }
+      }
+      return added;
     },
 
     async refreshLibrary() {

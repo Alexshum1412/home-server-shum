@@ -3,7 +3,7 @@
  * portal works on). .cbz/.zip archives of pictures are read page by page; .pdf files open in the browser's own viewer.
  * Files are put into one folder on this PC; nothing is uploaded or converted.
  */
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -51,7 +51,22 @@ export function resolveBook(dir: string, id: string): { file: string; relative: 
   return { file, relative };
 }
 
-export async function listComics(dir: string): Promise<ComicBook[]> {
+export async function listComics(dir: string, others: readonly string[] = []): Promise<ComicBook[]> {
+  const seen = new Set<string>();
+  const books: ComicBook[] = [];
+  for (const base of [dir, ...others]) {
+    for (const book of await listOne(base)) {
+      if (seen.has(book.id)) continue;
+      seen.add(book.id);
+      books.push(book);
+    }
+  }
+  return books.sort((a, b) =>
+    `${a.folder}/${a.title}`.localeCompare(`${b.folder}/${b.title}`, 'ru', { numeric: true }),
+  );
+}
+
+async function listOne(dir: string): Promise<ComicBook[]> {
   const books: ComicBook[] = [];
   async function walk(current: string, depth: number): Promise<void> {
     const items = await readdir(current, { withFileTypes: true }).catch(() => []);
@@ -83,7 +98,19 @@ export async function listComics(dir: string): Promise<ComicBook[]> {
   );
 }
 
-export function registerComicsRoutes(app: FastifyInstance, deps: { guards: Guards; dir: string }): void {
+export function registerComicsRoutes(
+  app: FastifyInstance,
+  deps: { guards: Guards; dir: string /** The same folder on the other disks. */; others?: string[] },
+): void {
+  const others = deps.others ?? [];
+  /** A book on whichever disk has it. */
+  const findBook = (id: string) => {
+    for (const base of [deps.dir, ...others]) {
+      const book = resolveBook(base, id);
+      if (book && existsSync(book.file)) return book;
+    }
+    return resolveBook(deps.dir, id);
+  };
   const { guards } = deps;
   const pagesCache = new Map<string, { mtime: number; pages: ZipEntry[] }>();
 
@@ -102,14 +129,16 @@ export function registerComicsRoutes(app: FastifyInstance, deps: { guards: Guard
   }
 
   app.get('/api/comics', { preHandler: guards.requireUser }, async (_request, reply) =>
-    reply.header('cache-control', 'no-store').send({ folder: deps.dir, books: await listComics(deps.dir) }),
+    reply
+      .header('cache-control', 'no-store')
+      .send({ folder: deps.dir, books: await listComics(deps.dir, others) }),
   );
 
   app.get<{ Params: { id: string } }>(
     '/api/comics/:id/pages',
     { preHandler: guards.requireUser },
     async (request, reply) => {
-      const book = resolveBook(deps.dir, request.params.id);
+      const book = findBook(request.params.id);
       if (!book || path.extname(book.file).toLowerCase() === '.pdf') {
         return sendError(reply, 404, 'not_found', 'Книга не найдена.');
       }
@@ -131,7 +160,7 @@ export function registerComicsRoutes(app: FastifyInstance, deps: { guards: Guard
     '/api/comics/:id/page/:n',
     { preHandler: guards.requireUser },
     async (request, reply) => {
-      const book = resolveBook(deps.dir, request.params.id);
+      const book = findBook(request.params.id);
       const n = Number(request.params.n);
       if (!book || !Number.isInteger(n) || n < 0)
         return sendError(reply, 404, 'not_found', 'Страница не найдена.');
@@ -153,7 +182,7 @@ export function registerComicsRoutes(app: FastifyInstance, deps: { guards: Guard
     '/api/comics/:id/file',
     { preHandler: guards.requireUser },
     async (request, reply) => {
-      const book = resolveBook(deps.dir, request.params.id);
+      const book = findBook(request.params.id);
       if (!book || path.extname(book.file).toLowerCase() !== '.pdf') {
         return sendError(reply, 404, 'not_found', 'Файл не найден.');
       }

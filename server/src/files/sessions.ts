@@ -106,14 +106,18 @@ export function createUploadSessions(deps: SessionDeps) {
     if (!ID_RE.test(id)) throw new StorageError(404, 'not_found', 'Такой передачи нет.');
     // The personal space of this person first, then the shared one: the id says nothing about the space.
     for (const space of ['personal', 'shared'] as const) {
-      const folder = folderOf(root, space, username);
-      try {
-        const meta = (await readJsonFile(metaFile(folder, id))) as Meta | undefined;
-        if (meta && meta.id === id && meta.owner === username && meta.root === root) {
-          return { meta, folder, dir: path.dirname(folder), part: partFile(folder, id) };
+      for (const base of storage.internals.spaceDirs(root, space, username)) {
+        const folder = path.join(base, UPLOADS_FOLDER);
+        try {
+          const meta = (await readJsonFile(metaFile(folder, id))) as Meta | undefined;
+          if (meta && meta.id === id && meta.owner === username && meta.root === root) {
+            // the file lands in the folder that was chosen, on the disk where it was received
+            const dir = path.join(base, ...storage.internals.splitPath(meta.path));
+            return { meta, folder, dir, part: partFile(folder, id) };
+          }
+        } catch {
+          // unreadable: as if it were not there
         }
-      } catch {
-        // unreadable: as if it were not there
       }
     }
     throw new StorageError(404, 'not_found', 'Такой передачи нет или она устарела. Начните отправку заново.');
@@ -169,10 +173,10 @@ export function createUploadSessions(deps: SessionDeps) {
         throw new StorageError(400, 'bad_request', 'Контрольная сумма указана неверно.');
       }
       const loc: Location = { root, space: request.space, path: request.path };
-      const dir = await storage.internals.resolve(loc, username);
+      const { dir, base } = await storage.internals.writeDir(loc, username, request.size);
       await storage.internals.ensureSpace(dir, request.size);
       if (request.space === 'personal') await deps.quota?.check(username, request.size);
-      const folder = folderOf(root, request.space, username);
+      const folder = path.join(base, UPLOADS_FOLDER);
       await fsp.mkdir(folder, { recursive: true });
       if ((await countOwn(folder, username)) >= SESSIONS_PER_PERSON) {
         throw new StorageError(
@@ -347,14 +351,31 @@ export function createUploadSessions(deps: SessionDeps) {
             ]);
             written = count;
             stripped = stripper.changed;
-            finalName = await placeFile(temp, dir, meta.name);
+            finalName = await placeFile(
+              temp,
+              dir,
+              await storage.internals.freeName(
+                { root, space: meta.space, path: meta.path },
+                username,
+                meta.name,
+              ),
+            );
           } catch (error) {
             await fsp.rm(temp, { force: true }).catch(() => undefined);
             throw error;
           }
           await fsp.rm(part, { force: true }).catch(() => undefined);
         } else {
-          finalName = await placeFile(part, dir, meta.name);
+          await fsp.mkdir(dir, { recursive: true });
+          finalName = await placeFile(
+            part,
+            dir,
+            await storage.internals.freeName(
+              { root, space: meta.space, path: meta.path },
+              username,
+              meta.name,
+            ),
+          );
         }
         await fsp.rm(metaFile(folder, id), { force: true }).catch(() => undefined);
         hashers.delete(id);

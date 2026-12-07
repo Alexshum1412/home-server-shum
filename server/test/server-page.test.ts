@@ -434,7 +434,9 @@ describe('the portal after a crash', () => {
       await second.app.inject({ url: '/api/notifications', headers: { cookie } })
     ).json() as NotificationsResponse;
     expect(list.notifications).toHaveLength(1);
-    expect(list.notifications[0]?.title).toMatch(/^Сервер перезапускался после сбоя в \d{2}:\d{2}$/);
+    expect(list.notifications[0]?.title).toMatch(
+      /^Сервер включился после внезапного отключения \(последний раз был жив в \d{2}:\d{2}\)$/,
+    );
     expect(list.notifications[0]?.url).toBe('/server');
     // The family is not bothered with it.
     const family = await cookieFor(second.app, FAMILY);

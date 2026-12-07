@@ -45,6 +45,7 @@ import { createTranscriber, transcribePaths } from './family/transcribe.ts';
 import { createFeatureStore, type FeatureStore } from './features/features.ts';
 import { registerFeatureRoutes } from './features/routes.ts';
 import { createHashIndex } from './files/hashes.ts';
+import { otherBases, poolDrives, roomiestDir } from './files/pool.ts';
 import { createQuota } from './files/quota.ts';
 import { registerFileRoutes } from './files/routes.ts';
 import { createUploadSessions } from './files/sessions.ts';
@@ -416,6 +417,9 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
         })
       : Promise.resolve(null);
   const freeBytes = options.freeBytes ?? statfsFree;
+  // All disks with a FamilyData folder are one place for the family (see files/pool.ts).
+  const drives = poolDrives(process.env);
+  const place = (dir: string) => roomiestDir(dir, drives, freeBytes);
   const chatStore = createChatStore({ dir: config.chatDir, clock, onError: (message) => log.warn(message) });
   const chat = createChatService({
     now: () => clock().getTime(),
@@ -478,6 +482,7 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
     filesRoot: config.filesDir,
     mediaRoot: config.mediaDir,
     comicsRoot: comicsDir(process.env),
+    place,
     maxFileBytes: config.downloadMaxFileBytes,
     minFreeBytes: config.minFreeBytes,
     clock,
@@ -525,6 +530,7 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
     filesRoot: config.filesDir,
     mediaRoot: config.mediaDir,
     comicsRoot: comicsDir(process.env),
+    place,
     aria2: createAria2({
       url: config.torrent.rpcUrl,
       secret: () => aria2Secret,
@@ -758,6 +764,7 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
     photosRoot: config.photosDir,
     mediaRoot: config.mediaDir,
     comicsRoot: comicsDir(process.env),
+    pool: (primary) => otherBases(primary, drives),
     minFreeBytes: config.minFreeBytes,
     maxUploadBytes: config.uploadMaxFileBytes,
     freeBytes,
@@ -1058,7 +1065,11 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
   registerGuestRoutes(app, { guests, guards });
   registerEmergencyRoutes(app, { guards, dataDir: config.dataDir, clock });
   registerPlexRoutes(app, { guards, plex: createPlex() });
-  registerComicsRoutes(app, { guards, dir: comicsDir(process.env) });
+  registerComicsRoutes(app, {
+    guards,
+    dir: comicsDir(process.env),
+    others: otherBases(comicsDir(process.env), drives),
+  });
   registerLibraryRoutes(app, {
     guards,
     dir: libraryDir(process.env),
@@ -1225,6 +1236,27 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
       extras.start();
       void telegramBot?.start();
       void dossier.tick().catch(() => undefined);
+      // The libraries of the cinema see the family folders of every disk (a minute later: Jellyfin starts slower).
+      if (drives.length > 1) {
+        setTimeout(() => {
+          jellyfin
+            .addPoolPaths(
+              (folder) => otherBases(folder, drives),
+              async (folder) => {
+                await fsp.mkdir(folder, { recursive: true });
+              },
+            )
+            .then((added) => {
+              if (added.length > 0) {
+                log.info(`Кинотеатр: добавлены папки других дисков: ${added.join('; ')}`);
+                void jellyfin.refreshLibrary().catch(() => undefined);
+              }
+            })
+            .catch((error: unknown) =>
+              log.warn(`Кинотеатр: папки других дисков не добавлены: ${String(error)}`),
+            );
+        }, 60_000).unref();
+      }
       dossierTimer = setInterval(() => void dossier.tick().catch(() => undefined), 3_600_000);
       dossierTimer.unref();
       // Every Sunday evening the administrators get the report of the server (picture and document) in Telegram: a slow

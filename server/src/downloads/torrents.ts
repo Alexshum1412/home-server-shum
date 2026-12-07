@@ -88,6 +88,8 @@ export interface TorrentManagerOptions {
   mediaRoot: string;
   /** The folder of the comics reader (see comics/routes.ts). */
   comicsRoot?: string | null;
+  /** The same folder on the disk with the most free room (one library on every disk). */
+  place?: (dir: string) => Promise<string>;
   aria2: Aria2;
   /** Where the client keeps magnet metadata while the person looks at it (inside the data folder). */
   metadataDir: string;
@@ -513,7 +515,7 @@ export function createTorrentManager(options: TorrentManagerOptions): TorrentMan
         `Раздача слишком большая: не больше ${Math.round(options.maxBytes / 1024 ** 3)} ГБ.`,
       );
     }
-    const dir = folderFor(owner, destination);
+    const dir = (await options.place?.(folderFor(owner, destination))) ?? folderFor(owner, destination);
     try {
       await fsp.mkdir(dir, { recursive: true });
     } catch (error) {

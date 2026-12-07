@@ -38,6 +38,8 @@ export interface StoredTask
   filePath: string | null;
   /** Where it goes; missing in records made before the choice existed (= the owner's «Загрузки»). */
   destination?: DownloadDestination;
+  /** The folder chosen when it was added (on the disk with the most room); missing in older records. */
+  dir?: string;
   etag: string | null;
   lastModified: string | null;
 }
@@ -76,6 +78,8 @@ export interface DownloadManagerOptions {
   /** The family media library and the comics folder: the other places a download may go. */
   mediaRoot?: string;
   comicsRoot?: string | null;
+  /** The same folder on the disk with the most free room (one library on every disk). */
+  place?: (dir: string) => Promise<string>;
   maxFileBytes: number;
   minFreeBytes: number;
   maxActive?: number;
@@ -185,8 +189,9 @@ export function createDownloadManager(options: DownloadManagerOptions) {
 
   const now = () => options.clock().getTime();
   const userDir = (owner: string) => path.join(options.filesRoot, 'users', owner, DOWNLOADS_FOLDER);
-  const dirOf = (task: { owner: string; destination?: DownloadDestination }) =>
-    task.destination && task.destination !== 'personal' && options.mediaRoot
+  const dirOf = (task: { owner: string; destination?: DownloadDestination; dir?: string }) =>
+    task.dir ??
+    (task.destination && task.destination !== 'personal' && options.mediaRoot
       ? destinationDir(
           {
             filesRoot: options.filesRoot,
@@ -196,7 +201,7 @@ export function createDownloadManager(options: DownloadManagerOptions) {
           task.owner,
           task.destination,
         )
-      : userDir(task.owner);
+      : userDir(task.owner));
 
   function save(): Promise<void> {
     if (saveTimer) {
@@ -420,7 +425,7 @@ export function createDownloadManager(options: DownloadManagerOptions) {
         `Не больше ${MAX_TASKS_PER_USER} загрузок в очереди одновременно.`,
       );
     }
-    const dir = dirOf({ owner, destination });
+    const dir = (await options.place?.(dirOf({ owner, destination }))) ?? dirOf({ owner, destination });
     try {
       await fsp.mkdir(dir, { recursive: true });
     } catch (error) {
@@ -458,6 +463,7 @@ export function createDownloadManager(options: DownloadManagerOptions) {
       etag: check.etag,
       lastModified: check.lastModified,
       destination,
+      dir,
     };
     tasks.push(task);
     await save();
