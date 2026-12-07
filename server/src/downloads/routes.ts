@@ -115,7 +115,17 @@ export function registerDownloadRoutes(app: FastifyInstance, deps: DownloadRoute
       if (/^magnet:/i.test(parsed.data.url.trim())) {
         return await torrents.checkMagnet(user.username, parsed.data.url);
       }
+      // A link to a .torrent is a torrent: its file is read and checked like one sent from the phone.
+      if (downloads.looksLikeTorrent(parsed.data.url)) {
+        const file = await downloads.fetchSmall(parsed.data.url, TORRENT_FILE_MAX);
+        return await torrents.checkFile(user.username, file.bytes, file.name);
+      }
       const probe = await downloads.probe(user.username, parsed.data.url);
+      // The same when the site says it is a torrent without the name showing it.
+      if (probe.contentType === 'application/x-bittorrent' || /\.torrent$/i.test(probe.fileName)) {
+        const file = await downloads.fetchSmall(parsed.data.url, TORRENT_FILE_MAX);
+        return await torrents.checkFile(user.username, file.bytes, file.name);
+      }
       const body: DownloadCheckResponse = {
         ...probe,
         kind: 'link',

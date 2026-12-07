@@ -261,6 +261,56 @@ export function createDownloadManager(options: DownloadManagerOptions) {
     throw new DownloadError(502, 'too_many_redirects', 'Слишком много перенаправлений.');
   }
 
+  /**
+   * A small file by a link (a .torrent), read into memory with the same checks as a download: public addresses only,
+   * limited redirects, a size limit. Used so that a link to a .torrent becomes a torrent download, not a saved file.
+   */
+  async function fetchSmall(
+    rawUrl: string,
+    maxBytes: number,
+  ): Promise<{ bytes: Buffer; name: string; type: string | null }> {
+    const checked = checkUrl(rawUrl);
+    if ('code' in checked)
+      throw new DownloadError(checked.code === 'bad_url' ? 400 : 403, checked.code, checked.message);
+    let res: IncomingMessage;
+    let finalUrl: URL;
+    try {
+      ({ res, url: finalUrl } = await request(checked.url, 'GET', {}, AbortSignal.timeout(30_000)));
+    } catch (error) {
+      if (error instanceof DownloadError) throw error;
+      throw new DownloadError(502, 'remote_error', describeNetworkError(error));
+    }
+    if ((res.statusCode ?? 0) !== 200) {
+      res.resume();
+      throw new DownloadError(502, 'remote_error', `Сайт ответил ошибкой HTTP ${res.statusCode}.`);
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of res) {
+      size += (chunk as Buffer).length;
+      if (size > maxBytes) {
+        res.destroy();
+        throw new DownloadError(413, 'too_large', 'Файл .torrent по ссылке слишком большой.');
+      }
+      chunks.push(chunk as Buffer);
+    }
+    const type =
+      typeof res.headers['content-type'] === 'string'
+        ? (res.headers['content-type'].split(';')[0]?.trim() ?? null)
+        : null;
+    const name = decodeURIComponent(finalUrl.pathname.split('/').pop() || 'файл.torrent').slice(0, 120);
+    return { bytes: Buffer.concat(chunks), name, type };
+  }
+
+  /** Whether a link points at a .torrent (by its name; the server's answer is checked again when it is read). */
+  const looksLikeTorrent = (rawUrl: string) => {
+    try {
+      return /.torrent$/i.test(new URL(rawUrl).pathname);
+    } catch {
+      return false;
+    }
+  };
+
   async function probe(owner: string, rawUrl: string): Promise<ProbeResult> {
     const checked = checkUrl(rawUrl);
     if ('code' in checked)
@@ -594,6 +644,8 @@ export function createDownloadManager(options: DownloadManagerOptions) {
       schedule();
     },
     probe,
+    fetchSmall,
+    looksLikeTorrent,
     add,
     list(owner: string | null): DownloadTaskView[] {
       return tasks

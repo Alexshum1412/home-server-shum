@@ -1098,7 +1098,12 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
       add: async (owner, checkId, destination) =>
         torrents.isTorrentCheck(checkId)
           ? torrents.add(owner, checkId, destination)
-          : downloads.add(owner, checkId),
+          : downloads.add(owner, checkId, destination),
+      checkTorrentFile: (owner, bytes, name) => torrents.checkFile(owner, bytes, name),
+      checkTorrentLink: async (owner, url) => {
+        const file = await downloads.fetchSmall(url, 4 * 1024 * 1024);
+        return torrents.checkFile(owner, file.bytes, file.name);
+      },
     },
     storage,
     knowledge: {

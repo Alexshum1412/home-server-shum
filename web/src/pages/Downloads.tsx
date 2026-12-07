@@ -353,6 +353,11 @@ function AddForm(props: { onAdded: () => void; folderLabel: string; engine: Torr
   async function chooseTorrentFile(file: File | undefined) {
     if (fileRef.current) fileRef.current.value = '';
     if (!file || busy) return;
+    // No «accept» filter on the input: iPhones grey out .torrent files they do not know. The name is checked here.
+    if (!/.torrent$/i.test(file.name)) {
+      setError('Это не файл .torrent. Выберите файл с окончанием .torrent или вставьте ссылку.');
+      return;
+    }
     if (file.size > 4 * 1024 * 1024) {
       setError('Файл .torrent должен быть не больше 4 МБ.');
       return;
@@ -440,7 +445,6 @@ function AddForm(props: { onAdded: () => void; folderLabel: string; engine: Torr
             class="visually-hidden"
             id={`${id}-file`}
             type="file"
-            accept=".torrent,application/x-bittorrent"
             tabIndex={-1}
             onChange={(event) => void chooseTorrentFile(event.currentTarget.files?.[0])}
           />

@@ -71,6 +71,9 @@ export interface BotDeps {
     isTorrentCheck: (id: string) => boolean;
     getCheck: (owner: string, id: string) => DownloadCheckResponse | null;
     add: (owner: string, checkId: string, destination: DownloadDestination) => Promise<unknown>;
+    /** A .torrent sent to the bot, or a link to one: checked like on the portal (null when torrents are off). */
+    checkTorrentFile?: (owner: string, bytes: Buffer, name: string) => Promise<DownloadCheckResponse>;
+    checkTorrentLink?: (owner: string, url: string) => Promise<DownloadCheckResponse>;
   };
   storage: {
     mkdir: (
@@ -586,11 +589,36 @@ export function createTelegramBot(deps: BotDeps) {
       await send(chatId, 'У вас нет права на загрузки. Попросите администратора выдать его.');
       return;
     }
+    const check = deps.downloads.getCheck(user.username, checkId);
+    const options = check?.destinations ?? [
+      { id: 'personal' as DownloadDestination, label: 'Файлы → Личное → Загрузки' },
+    ];
+    // Where it goes is the person's choice, every time: a film into «Фильмы», a series into «Сериалы»…
+    await send(chatId, `Что это и куда положить «${(check?.fileName ?? 'загрузку').slice(0, 80)}»?`, [
+      ...options.map((option) => [{ text: option.label, callback_data: `dlto:${checkId}:${option.id}` }]),
+      [{ text: '✖ Не скачивать', callback_data: 'noop' }],
+    ]);
+  }
+
+  async function addDownload(
+    user: StoredUser,
+    chatId: number,
+    checkId: string,
+    destination: DownloadDestination,
+  ) {
+    if (!hasPermission(user, 'downloads')) {
+      await send(chatId, 'У вас нет права на загрузки. Попросите администратора выдать его.');
+      return;
+    }
     try {
-      const check = deps.downloads.getCheck(user.username, checkId);
-      const destination = (check?.destinations[0]?.id ?? 'personal') as DownloadDestination;
       await deps.downloads.add(user.username, checkId, destination);
-      await send(chatId, 'Поставила в очередь загрузок. Когда будет готово, пришлю уведомление.');
+      const label = deps.downloads
+        .getCheck(user.username, checkId)
+        ?.destinations.find((d) => d.id === destination)?.label;
+      await send(
+        chatId,
+        `Скачиваю на сервер${label ? ` → ${label}` : ''}. Когда будет готово, пришлю уведомление.`,
+      );
     } catch (error) {
       await send(chatId, error instanceof Error ? error.message : 'Не получилось начать загрузку.');
     }
@@ -634,6 +662,56 @@ export function createTelegramBot(deps: BotDeps) {
     } finally {
       stop();
     }
+  }
+
+  /** A check of a torrent shown in the chat: what is inside, then the question «куда положить». */
+  async function offerTorrent(user: StoredUser, chatId: number, check: DownloadCheckResponse): Promise<void> {
+    if (check.status === 'failed') {
+      await send(chatId, check.error ?? 'Раздача не прошла проверку.');
+      return;
+    }
+    const size = check.willDownload?.sizeBytes ?? check.sizeBytes;
+    const lines = [
+      `🧲 ${check.fileName}`,
+      size ? `Размер: ${(size / 1024 ** 3).toFixed(size > 1024 ** 3 ? 1 : 2)} ГБ` : null,
+      check.willDownload ? `Файлов: ${check.willDownload.files}` : null,
+      check.files.some((f) => f.skipped) ? 'Программы и скрипты из раздачи скачаны не будут.' : null,
+    ].filter(Boolean);
+    await send(chatId, lines.join('\n'));
+    await startDownload(user, chatId, check.checkId);
+  }
+
+  async function takeTorrent(user: StoredUser, chatId: number, message: TgMessage): Promise<boolean> {
+    const doc = message.document;
+    if (!doc || !(/\.torrent$/i.test(doc.file_name ?? '') || doc.mime_type === 'application/x-bittorrent'))
+      return false;
+    if (!deps.downloads.checkTorrentFile) {
+      await send(chatId, 'Торренты на сервере сейчас не работают: торрент-клиент не запущен.');
+      return true;
+    }
+    if (!hasPermission(user, 'downloads')) {
+      await send(chatId, 'У вас нет права на загрузки. Попросите администратора выдать его.');
+      return true;
+    }
+    const info = await api<{ file_path: string }>('getFile', { file_id: doc.file_id });
+    if (!info?.file_path) {
+      await send(chatId, 'Telegram не отдал файл. Пришлите его ещё раз.');
+      return true;
+    }
+    try {
+      const response = await fetchImpl(`https://api.telegram.org/file/bot${token}/${info.file_path}`, {
+        signal: AbortSignal.timeout(60_000),
+      });
+      const bytes = Buffer.from(await response.arrayBuffer());
+      await offerTorrent(
+        user,
+        chatId,
+        await deps.downloads.checkTorrentFile(user.username, bytes, doc.file_name ?? 'файл.torrent'),
+      );
+    } catch (error) {
+      await send(chatId, error instanceof Error ? error.message : 'Не получилось прочитать файл .torrent.');
+    }
+    return true;
   }
 
   async function saveFile(user: StoredUser, chatId: number, message: TgMessage) {
@@ -734,6 +812,21 @@ export function createTelegramBot(deps: BotDeps) {
       return;
     }
     const link = URL_RE.exec(text)?.[0];
+    if (link && /^https?:/i.test(link) && /\.torrent(\?|$)/i.test(link) && deps.downloads.checkTorrentLink) {
+      if (!hasPermission(user, 'downloads')) {
+        await send(chatId, 'У вас нет права на загрузки. Попросите администратора выдать его.');
+        return;
+      }
+      try {
+        await offerTorrent(user, chatId, await deps.downloads.checkTorrentLink(user.username, link));
+      } catch (error) {
+        await send(
+          chatId,
+          error instanceof Error ? error.message : 'Не получилось прочитать .torrent по ссылке.',
+        );
+      }
+      return;
+    }
     if (link && !/^magnet:/i.test(link) && !/\.torrent(\?|$)/i.test(link)) {
       // A page or a file: what to do with it is the person's choice.
       const id = String(++pendingSeq);
@@ -899,6 +992,10 @@ export function createTelegramBot(deps: BotDeps) {
           ? 'Уведомления портала буду присылать сюда.'
           : 'Уведомления сюда больше не приходят (дайджест и ответы — как раньше).',
       );
+    } else if (data.startsWith('dlto:')) {
+      const rest = data.slice(5);
+      const cut = rest.lastIndexOf(':');
+      await addDownload(user, chatId, rest.slice(0, cut), rest.slice(cut + 1) as DownloadDestination);
     } else if (data.startsWith('dl:')) await startDownload(user, chatId, data.slice(3));
     else if (data.startsWith('link:')) {
       const [, action, id] = data.split(':');
@@ -974,6 +1071,7 @@ export function createTelegramBot(deps: BotDeps) {
         await recognise(user, chatId, message);
         return;
       }
+      if (await takeTorrent(user, chatId, message)) return;
       await saveFile(user, chatId, message);
       return;
     }
