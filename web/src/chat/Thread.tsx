@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   ArrowDown,
   ArrowLeft,
   Copy,
@@ -168,6 +169,8 @@ export function Thread(props: {
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [pinned, setPinned] = useState<ChatPinned | null>(null);
+  /** «Напомнить»: the message to be reminded about. */
+  const [reminding, setReminding] = useState<ChatMessage | null>(null);
   /** «Поиск по чату»: null — closed. */
   const [search, setSearch] = useState<{ q: string; results: ChatMessage[] | null; busy: boolean } | null>(
     null,
@@ -193,15 +196,16 @@ export function Thread(props: {
 
   // Escape closes the menu and the forward window.
   useEffect(() => {
-    if (!menu && !forwarding) return;
+    if (!menu && !forwarding && !reminding) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       setMenu(null);
       setForwarding(null);
+      setReminding(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [menu, forwarding]);
+  }, [menu, forwarding, reminding]);
   const scroller = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -432,6 +436,53 @@ export function Thread(props: {
     } catch (error) {
       setNotice(toFailure(error).message);
     }
+  }
+
+  /** A private task in «Дела» with a reminder: the tasks already know how to remind on the phone and in Telegram. */
+  async function remindAt(message: ChatMessage, at: Date) {
+    setReminding(null);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const words = (message.text || message.attachment?.name || 'вложение').replace(/\s+/g, ' ');
+    try {
+      await apiPost('/api/tasks', {
+        title: `Чат «${conversation.title}»: ${message.senderName} — ${words}`.slice(0, 120),
+        note: `${message.text}\n\nОткрыть: ${window.location.origin}/chat?c=${encodeURIComponent(id)}`
+          .trim()
+          .slice(-1000),
+        due: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`,
+        dueTime: `${pad(at.getHours())}:${pad(at.getMinutes())}`,
+        repeat: 'none',
+        assignee: null,
+        remindBefore: 0,
+        private: true,
+        listId: null,
+      });
+      setNotice(
+        `Напомню ${at.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} — это дело в «Делах».`,
+      );
+    } catch (error) {
+      setNotice(explain(error));
+    }
+  }
+
+  function remindChoices(): Array<{ label: string; at: Date }> {
+    const now = new Date();
+    const inHour = new Date(now.getTime() + 60 * 60_000);
+    inHour.setSeconds(0, 0);
+    const evening = new Date(now);
+    evening.setHours(19, 0, 0, 0);
+    const morning = new Date(now);
+    morning.setDate(morning.getDate() + 1);
+    morning.setHours(9, 0, 0, 0);
+    const weekend = new Date(now);
+    weekend.setDate(weekend.getDate() + ((6 - weekend.getDay() + 7) % 7 || 7));
+    weekend.setHours(10, 0, 0, 0);
+    return [
+      { label: 'Через час', at: inHour },
+      ...(evening.getTime() - now.getTime() > 90 * 60_000 ? [{ label: 'Сегодня в 19:00', at: evening }] : []),
+      { label: 'Завтра в 9:00', at: morning },
+      { label: 'В субботу в 10:00', at: weekend },
+    ];
   }
 
   async function pinMessage(message: ChatMessage | null) {
@@ -1049,6 +1100,18 @@ export function Thread(props: {
               type="button"
               role="menuitem"
               class="msg-menu__item"
+              onClick={() => {
+                setReminding(menu.message);
+                setMenu(null);
+              }}
+            >
+              <AlarmClock size={18} aria-hidden="true" />
+              Напомнить
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="msg-menu__item"
               onClick={() => void pinMessage(pinned?.id === menu.message.id ? null : menu.message)}
             >
               {pinned?.id === menu.message.id ? (
@@ -1111,6 +1174,39 @@ export function Thread(props: {
               ))}
             </ul>
             <button type="button" class="button button--quiet" onClick={() => setForwarding(null)}>
+              Отмена
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {reminding ? (
+        // biome-ignore lint/a11y/noStaticElementInteractions: a click outside closes the window; Escape and «Отмена» do the same from the keyboard
+        // biome-ignore lint/a11y/useKeyWithClickEvents: a click outside closes the window; Escape and «Отмена» do the same from the keyboard
+        <div class="msg-menu-scrim msg-menu-scrim--dim" onClick={() => setReminding(null)}>
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: only stops a click from reaching the backdrop */}
+          <div
+            class="forward"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Напомнить о сообщении"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <p class="forward__title">Напомнить о сообщении</p>
+            <ul class="forward__list">
+              {remindChoices().map((choice) => (
+                <li key={choice.label}>
+                  <button
+                    type="button"
+                    class="forward__item"
+                    onClick={() => void remindAt(reminding, choice.at)}
+                  >
+                    <AlarmClock size={20} aria-hidden="true" />
+                    <span>{choice.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button type="button" class="button button--quiet" onClick={() => setReminding(null)}>
               Отмена
             </button>
           </div>
