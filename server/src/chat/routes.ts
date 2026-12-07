@@ -30,6 +30,8 @@ const sendBody = z.object({
 });
 const editBody = z.object({ text: z.string().max(MESSAGE_MAX * 2) });
 const forwardBody = z.object({ to: z.string().max(64) });
+const reactBody = z.object({ emoji: z.string().min(1).max(16) });
+const pinBody = z.object({ messageId: z.string().max(64).nullable() });
 const directBody = z.object({ userId: z.string().max(64) });
 const groupBody = z.object({ title: z.string().max(200), memberIds: z.array(z.string().max(64)).max(30) });
 const titleBody = z.object({ title: z.string().max(200) });
@@ -284,6 +286,38 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
       }
     },
   );
+
+  app.post(
+    '/api/chat/conversations/:id/messages/:messageId/react',
+    { preHandler: guards.requireUser },
+    async (request, reply) => {
+      const params = request.params as { id: string; messageId: string };
+      const id = idParam.safeParse(params.id);
+      const messageId = idParam.safeParse(params.messageId);
+      const body = reactBody.safeParse(request.body);
+      if (!id.success || !messageId.success || !body.success)
+        return sendError(reply, 400, 'bad_request', 'Некорректный запрос.');
+      try {
+        return await chat.react(currentUser(request), id.data, messageId.data, body.data.emoji);
+      } catch (error) {
+        return fail(reply, error);
+      }
+    },
+  );
+
+  app.post('/api/chat/conversations/:id/pin', { preHandler: guards.requireUser }, async (request, reply) => {
+    const id = idParam.safeParse((request.params as { id: string }).id);
+    const body = pinBody.safeParse(request.body);
+    const messageId =
+      body.success && body.data.messageId !== null ? idParam.safeParse(body.data.messageId) : null;
+    if (!id.success || !body.success || (messageId && !messageId.success))
+      return sendError(reply, 400, 'bad_request', 'Некорректный запрос.');
+    try {
+      return { pinned: await chat.pin(currentUser(request), id.data, messageId?.data ?? null) };
+    } catch (error) {
+      return fail(reply, error);
+    }
+  });
 
   app.post(
     '/api/chat/conversations/:id/messages/:messageId/forward',

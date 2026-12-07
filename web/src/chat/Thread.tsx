@@ -8,6 +8,8 @@ import {
   Paperclip,
   Pencil,
   Phone,
+  Pin,
+  PinOff,
   Reply,
   RotateCw,
   SendHorizontal,
@@ -17,7 +19,14 @@ import {
   X,
 } from 'lucide-preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { ChatConversation, ChatMessage, ChatMessagesResponse, ChatPerson } from '../../../shared/api.ts';
+import {
+  CHAT_REACTIONS,
+  type ChatConversation,
+  type ChatMessage,
+  type ChatMessagesResponse,
+  type ChatPerson,
+  type ChatPinned,
+} from '../../../shared/api.ts';
 import { type ApiFailure, apiGet, apiPost, NO_CONNECTION, toFailure } from '../api.ts';
 import { useCalls } from '../calls/CallProvider.tsx';
 import { ErrorState } from '../components/ErrorState.tsx';
@@ -155,6 +164,7 @@ export function Thread(props: {
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<ChatPinned | null>(null);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   const chatList = useChat().list;
 
@@ -196,6 +206,7 @@ export function Thread(props: {
     try {
       const data = await apiGet<ChatMessagesResponse>(`${base}/messages?limit=${PAGE}`);
       merge(data.messages);
+      setPinned(data.pinned ?? null);
       setMore((previous) => (messagesCountRef.current === 0 ? data.more : previous || data.more));
       setStatus('ready');
       setFailure(null);
@@ -216,6 +227,8 @@ export function Thread(props: {
       const mine = event.message.senderId === me.id;
       merge([event.message]);
       if (!stick.current && !mine) setUnseen((count) => count + 1);
+    } else if (event.type === 'pinned' && event.conversationId === id) {
+      setPinned(event.pinned);
     } else if (event.type === 'hello') {
       void load();
     }
@@ -387,6 +400,27 @@ export function Thread(props: {
     }
   }
 
+  async function react(message: ChatMessage, emoji: string) {
+    setMenu(null);
+    try {
+      merge([await apiPost<ChatMessage>(`${base}/messages/${message.id}/react`, { emoji })]);
+    } catch (error) {
+      setNotice(toFailure(error).message);
+    }
+  }
+
+  async function pinMessage(message: ChatMessage | null) {
+    setMenu(null);
+    try {
+      const result = await apiPost<{ pinned: ChatPinned | null }>(`${base}/pin`, {
+        messageId: message?.id ?? null,
+      });
+      setPinned(result.pinned);
+    } catch (error) {
+      setNotice(toFailure(error).message);
+    }
+  }
+
   function openMenu(message: ChatMessage, x: number, y: number) {
     if (message.deleted || message.system) return;
     // a short vibration on phones that allow it: the press was heard
@@ -543,6 +577,21 @@ export function Thread(props: {
         </div>
       </header>
 
+      {pinned ? (
+        <div class="thread__pinned">
+          <button type="button" class="thread__pinned-main" onClick={() => jumpTo(pinned.id)}>
+            <Pin size={16} aria-hidden="true" />
+            <span class="thread__pinned-text">
+              <span class="thread__pinned-label">Закреплено · {pinned.senderName}</span>
+              <span class="thread__pinned-body">{pinned.text}</span>
+            </span>
+          </button>
+          <button type="button" class="thread__pinned-off" onClick={() => void pinMessage(null)}>
+            <X size={16} aria-hidden="true" />
+            <span class="visually-hidden">Открепить</span>
+          </button>
+        </div>
+      ) : null}
       <div class="thread__scroll" ref={scroller} onScroll={onScroll}>
         {status === 'loading' ? <Loading label="Загружаем сообщения…" /> : null}
         {status === 'error' && failure ? <ErrorState failure={failure} onRetry={() => void load()} /> : null}
@@ -619,6 +668,25 @@ export function Thread(props: {
                               ) : null}
                             </>
                           )}
+                          {!message.deleted && message.reactions && message.reactions.length > 0 ? (
+                            <ul class="msg__reactions" aria-label="Реакции">
+                              {message.reactions.map((r) => (
+                                <li key={r.emoji}>
+                                  <button
+                                    type="button"
+                                    class={r.userIds.includes(me.id) ? 'reaction reaction--mine' : 'reaction'}
+                                    aria-pressed={r.userIds.includes(me.id)}
+                                    title={r.names.join(', ')}
+                                    onClick={() => void react(message, r.emoji)}
+                                  >
+                                    <span aria-hidden="true">{r.emoji}</span>
+                                    <span class="visually-hidden">{r.names.join(', ')}: </span>
+                                    {r.userIds.length}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
                           <p class="msg__meta">
                             {message.editedAt && !message.deleted ? <span>изменено</span> : null}
                             <time dateTime={message.at}>{formatClock(message.at)}</time>
@@ -785,11 +853,27 @@ export function Thread(props: {
             class="msg-menu"
             role="menu"
             style={{
-              left: `${Math.min(menu.x, window.innerWidth - 216)}px`,
-              top: `${Math.min(menu.y, window.innerHeight - 236)}px`,
+              left: `${Math.max(8, Math.min(menu.x, window.innerWidth - 248))}px`,
+              top: `${Math.max(8, Math.min(menu.y, window.innerHeight - 340))}px`,
             }}
             onClick={(event) => event.stopPropagation()}
           >
+            <fieldset class="msg-menu__reactions" aria-label="Реакция">
+              {CHAT_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  class={
+                    menu.message.reactions?.some((r) => r.emoji === emoji && r.userIds.includes(me.id))
+                      ? 'msg-menu__emoji msg-menu__emoji--on'
+                      : 'msg-menu__emoji'
+                  }
+                  onClick={() => void react(menu.message, emoji)}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </fieldset>
             <button type="button" role="menuitem" class="msg-menu__item" onClick={() => answer(menu.message)}>
               <Reply size={18} aria-hidden="true" />
               Ответить
@@ -816,6 +900,19 @@ export function Thread(props: {
             >
               <Forward size={18} aria-hidden="true" />
               Переслать
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="msg-menu__item"
+              onClick={() => void pinMessage(pinned?.id === menu.message.id ? null : menu.message)}
+            >
+              {pinned?.id === menu.message.id ? (
+                <PinOff size={18} aria-hidden="true" />
+              ) : (
+                <Pin size={18} aria-hidden="true" />
+              )}
+              {pinned?.id === menu.message.id ? 'Открепить' : 'Закрепить'}
             </button>
             {canEdit(menu.message) && menu.message.text ? (
               <button

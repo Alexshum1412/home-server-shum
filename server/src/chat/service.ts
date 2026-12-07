@@ -10,13 +10,16 @@
 import { createWriteStream, promises as fsp, type Stats } from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
-import type {
-  ChatAttachmentKind,
-  ChatConversation,
-  ChatListResponse,
-  ChatMessage,
-  ChatMessagesResponse,
-  ChatPerson,
+import {
+  CHAT_REACTIONS,
+  type ChatAttachmentKind,
+  type ChatConversation,
+  type ChatListResponse,
+  type ChatMessage,
+  type ChatMessagesResponse,
+  type ChatPerson,
+  type ChatPinned,
+  type ChatReaction,
 } from '../../../shared/api.ts';
 import { isDisabled, type StoredUser, type UserStore } from '../auth/users.ts';
 import { BLOCKED_TYPE_MESSAGE, isBlockedName, sanitizeName } from '../files/names.ts';
@@ -105,6 +108,10 @@ export interface ChatService {
   ): Promise<ChatMessage>;
   /** Changes the text of one's own message (Telegram-like, within two days). */
   editMessage(me: StoredUser, id: string, messageId: string, text: string): Promise<ChatMessage>;
+  /** Puts, changes or (the same emoji again) takes away one's reaction. */
+  react(me: StoredUser, id: string, messageId: string, emoji: string): Promise<ChatMessage>;
+  /** Pins a message at the top of the conversation; null unpins. */
+  pin(me: StoredUser, id: string, messageId: string | null): Promise<ChatPinned | null>;
   /** Sends a copy of a message (its text and its file) to another chat, with «Переслано от …». */
   forward(me: StoredUser, fromId: string, messageId: string, toId: string): Promise<ChatMessage>;
   sendAttachment(
@@ -199,7 +206,32 @@ export function createChatService(options: ChatServiceOptions): ChatService {
         : null,
       forwardedFrom: message.fwd,
       editedAt: message.editedAt,
+      reactions: reactionsOf(message, dir),
     };
+  }
+
+  function reactionsOf(message: MessageRec, dir: Map<string, StoredUser>): ChatReaction[] {
+    const groups = new Map<string, string[]>();
+    for (const [user, emoji] of Object.entries(message.reactions)) {
+      if (!dir.has(user)) continue;
+      groups.set(emoji, [...(groups.get(emoji) ?? []), user]);
+    }
+    const order = (emoji: string) => (CHAT_REACTIONS as readonly string[]).indexOf(emoji);
+    // the most popular first, then in the order of the menu: the row does not jump about
+    return [...groups]
+      .sort((x, y) => y[1].length - x[1].length || order(x[0]) - order(y[0]))
+      .map(([emoji, userIds]) => ({
+        emoji,
+        userIds,
+        names: userIds.map((user) => nameIn(dir, user)),
+      }));
+  }
+
+  async function pinnedView(rec: ConversationRec, dir: Map<string, StoredUser>): Promise<ChatPinned | null> {
+    const id = await store.pinned(rec.id);
+    if (!id) return null;
+    const message = (await store.messages(rec.id)).find((item) => item.id === id);
+    return message ? { id, senderName: nameIn(dir, message.sender), text: previewOf(message) } : null;
   }
 
   function titleFor(rec: ConversationRec, me: StoredUser, dir: Map<string, StoredUser>): string {
@@ -467,6 +499,7 @@ export function createChatService(options: ChatServiceOptions): ChatService {
       return {
         messages: all.slice(start, stop).map((message) => messageView(message, rec.id, dir, me.id, all)),
         more: start > 0,
+        pinned: await pinnedView(rec, dir),
       };
     },
 
@@ -514,6 +547,37 @@ export function createChatService(options: ChatServiceOptions): ChatService {
       const view = messageView(changed, rec.id, dir, undefined, await store.messages(rec.id));
       hub.publish(memberIds(rec, dir), { type: 'message', message: view });
       return { ...view, clientId: changed.cid };
+    },
+
+    async react(me, id, messageId, emoji) {
+      const rec = requireConversation(me, id);
+      if (!(CHAT_REACTIONS as readonly string[]).includes(emoji))
+        throw new ChatError(400, 'bad_request', 'Такой реакции нет.');
+      const target = (await store.messages(rec.id)).find((item) => item.id === messageId);
+      if (!target || target.deletedAt || target.sys)
+        throw new ChatError(404, 'not_found', 'Такого сообщения нет.');
+      const next = target.reactions[me.id] === emoji ? null : emoji;
+      const changed = await store.react(rec.id, messageId, me.id, next);
+      if (!changed) throw new ChatError(404, 'not_found', 'Такого сообщения нет.');
+      const dir = await directory();
+      const all = await store.messages(rec.id);
+      const view = messageView(changed, rec.id, dir, undefined, all);
+      hub.publish(memberIds(rec, dir), { type: 'message', message: view });
+      return { ...view, clientId: changed.sender === me.id ? changed.cid : null };
+    },
+
+    async pin(me, id, messageId) {
+      const rec = requireConversation(me, id);
+      if (messageId !== null) {
+        const target = (await store.messages(rec.id)).find((item) => item.id === messageId);
+        if (!target || target.deletedAt || target.sys)
+          throw new ChatError(404, 'not_found', 'Такого сообщения нет.');
+      }
+      await store.pin(rec.id, messageId);
+      const dir = await directory();
+      const pinned = await pinnedView(rec, dir);
+      hub.publish(memberIds(rec, dir), { type: 'pinned', conversationId: rec.id, pinned });
+      return pinned;
     },
 
     async forward(me, fromId, messageId, toId) {

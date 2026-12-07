@@ -63,6 +63,8 @@ export interface MessageRec {
   fwd: string | null;
   /** When the text was last changed by its author. */
   editedAt: string | null;
+  /** user id → emoji */
+  reactions: Record<string, string>;
 }
 
 const conversationSchema = z.object({
@@ -103,6 +105,13 @@ const messageLineSchema = z.object({
 });
 const deleteLineSchema = z.object({ t: z.literal('d'), id: z.string(), at: z.string() });
 const editLineSchema = z.object({ t: z.literal('e'), id: z.string(), at: z.string(), text: z.string() });
+const reactLineSchema = z.object({
+  t: z.literal('r'),
+  id: z.string(),
+  user: z.string(),
+  emoji: z.string().max(16).nullable(),
+});
+const pinLineSchema = z.object({ t: z.literal('p'), id: z.string().nullable(), at: z.string() });
 
 export interface NewMessage {
   sender: string | null;
@@ -130,6 +139,15 @@ export interface ChatStore {
   append(conversationId: string, input: NewMessage): Promise<MessageRec>;
   markDeleted(conversationId: string, messageId: string): Promise<MessageRec | undefined>;
   edit(conversationId: string, messageId: string, text: string): Promise<MessageRec | undefined>;
+  /** Sets (or with null takes away) one person's reaction. */
+  react(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    emoji: string | null,
+  ): Promise<MessageRec | undefined>;
+  pinned(conversationId: string): Promise<string | null>;
+  pin(conversationId: string, messageId: string | null): Promise<void>;
   readOf(conversationId: string): Record<string, number>;
   setRead(conversationId: string, userId: string, seq: number): boolean;
   forgetReader(userId: string): void;
@@ -215,6 +233,7 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
           reply: message.data.reply ?? null,
           fwd: message.data.fwd ?? null,
           editedAt: null,
+          reactions: {},
         };
         byId.set(rec.id, rec);
         list.push(rec);
@@ -227,6 +246,20 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
           target.text = change.data.text;
           target.editedAt = change.data.at;
         }
+        continue;
+      }
+      const reaction = reactLineSchema.safeParse(json);
+      if (reaction.success) {
+        const target = byId.get(reaction.data.id);
+        if (target) {
+          if (reaction.data.emoji) target.reactions[reaction.data.user] = reaction.data.emoji;
+          else delete target.reactions[reaction.data.user];
+        }
+        continue;
+      }
+      const pinning = pinLineSchema.safeParse(json);
+      if (pinning.success) {
+        pins.set(conversationId, pinning.data.id);
         continue;
       }
       const removal = deleteLineSchema.safeParse(json);
@@ -244,6 +277,9 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
     if (bad > 0) warn(`В переписке ${conversationId} пропущено повреждённых строк: ${bad}.`);
     return list;
   }
+
+  /** conversation id → pinned message id (from the 'p' lines of its log) */
+  const pins = new Map<string, string | null>();
 
   function messagesOf(conversationId: string): Promise<MessageRec[]> {
     let pending = loaded.get(conversationId);
@@ -338,6 +374,7 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
           reply: input.reply ?? null,
           fwd: input.fwd ?? null,
           editedAt: null,
+          reactions: {},
         };
         await appendLine(conversationId, {
           t: 'm',
@@ -387,6 +424,33 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
         rec.text = text;
         rec.editedAt = at;
         return rec;
+      });
+    },
+
+    react(conversationId, messageId, userId, emoji) {
+      return queue.run(async () => {
+        const list = await messagesOf(conversationId);
+        const rec = list.find((item) => item.id === messageId);
+        if (!rec || rec.deletedAt) return undefined;
+        await appendLine(conversationId, { t: 'r', id: messageId, user: userId, emoji });
+        if (emoji) rec.reactions[userId] = emoji;
+        else delete rec.reactions[userId];
+        return rec;
+      });
+    },
+
+    async pinned(conversationId) {
+      const list = await messagesOf(conversationId);
+      const id = pins.get(conversationId) ?? null;
+      const rec = id ? list.find((item) => item.id === id) : undefined;
+      return rec && !rec.deletedAt ? rec.id : null;
+    },
+
+    pin(conversationId, messageId) {
+      return queue.run(async () => {
+        await messagesOf(conversationId);
+        await appendLine(conversationId, { t: 'p', id: messageId, at: isoNow(clock) });
+        pins.set(conversationId, messageId);
       });
     },
 

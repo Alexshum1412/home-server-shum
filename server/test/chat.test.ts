@@ -736,4 +736,36 @@ describe('family chat: like Telegram', () => {
     expect(copy.body).toMatchObject({ text: 'Рецепт пирога', forwardedFrom: 'Саша', senderName: 'Мама' });
     expect(copy.body.conversationId).toBe(room.id);
   });
+
+  it('puts one reaction per person, takes it away with the same emoji, and pins a message for everybody', async () => {
+    const note = (await send(mama, 'family', 'Пароль от Wi-Fi: на холодильнике')).body;
+    const url = `/api/chat/conversations/family/messages/${note.id}/react`;
+    await call(sasha, 'POST', url, { emoji: '👍' });
+    const both = await call<ChatMessage>(mama, 'POST', url, { emoji: '👍' });
+    expect(both.body.reactions).toEqual([
+      { emoji: '👍', userIds: [ids.sasha, ids.mama], names: ['Саша', 'Мама'] },
+    ]);
+    const changed = await call<ChatMessage>(sasha, 'POST', url, { emoji: '❤️' });
+    expect(changed.body.reactions?.map((r) => [r.emoji, r.userIds.length])).toEqual([
+      ['👍', 1],
+      ['❤️', 1],
+    ]);
+    const gone = await call<ChatMessage>(sasha, 'POST', url, { emoji: '❤️' });
+    expect(gone.body.reactions?.map((r) => r.emoji)).toEqual(['👍']);
+    expect((await call(sasha, 'POST', url, { emoji: '🤡' })).status).toBe(400);
+
+    const pinned = await call<{ pinned: { id: string; text: string } }>(
+      sasha,
+      'POST',
+      '/api/chat/conversations/family/pin',
+      { messageId: note.id },
+    );
+    expect(pinned.body.pinned).toMatchObject({ id: note.id, text: 'Пароль от Wi-Fi: на холодильнике' });
+    const page = await call<ChatMessagesResponse>(papa, 'GET', '/api/chat/conversations/family/messages');
+    expect(page.body.pinned?.id).toBe(note.id);
+    expect(page.body.messages.find((m) => m.id === note.id)?.reactions?.[0]?.emoji).toBe('👍');
+    await call(mama, 'POST', '/api/chat/conversations/family/pin', { messageId: null });
+    const after = await call<ChatMessagesResponse>(papa, 'GET', '/api/chat/conversations/family/messages');
+    expect(after.body.pinned).toBeNull();
+  });
 });

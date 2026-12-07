@@ -942,6 +942,24 @@ export interface ChatMessage {
   forwardedFrom?: string | null;
   /** Set when the author changed the text. */
   editedAt?: string | null;
+  /** Reactions, one per person (as in Telegram): who put which emoji. */
+  reactions?: ChatReaction[];
+}
+
+export interface ChatReaction {
+  emoji: string;
+  userIds: string[];
+  names: string[];
+}
+
+/** The emoji a message can get (the same short set for everybody). */
+export const CHAT_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
+
+/** The pinned message of a conversation, shown at the top of it. */
+export interface ChatPinned {
+  id: string;
+  senderName: string;
+  text: string;
 }
 
 /** family — one room for everybody; direct — two people; group — chosen people. */
@@ -976,6 +994,7 @@ export interface ChatMessagesResponse {
   messages: ChatMessage[];
   /** True when older messages exist. */
   more: boolean;
+  pinned?: ChatPinned | null;
 }
 
 export interface CallIceServer {
@@ -1080,6 +1099,7 @@ export type RealtimeEvent =
   | { type: 'message'; message: ChatMessage }
   | { type: 'conversation'; conversationId: string }
   | { type: 'read'; conversationId: string; userId: string; seq: number }
+  | { type: 'pinned'; conversationId: string; pinned: ChatPinned | null }
   | { type: 'call'; call: CallInfo }
   | { type: 'signal'; callId: string; from: string; signal: SignalType; data: unknown }
   | { type: 'notification'; notification: NotificationView };

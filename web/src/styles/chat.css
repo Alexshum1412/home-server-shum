@@ -1884,3 +1884,156 @@ fieldset.chips.chips--set.chips--bar {
 .thread {
   position: relative;
 }
+
+/* --- Reactions and the pinned message ------------------------------------------------------------------------ */
+
+.msg-menu__reactions {
+  display: flex;
+  gap: 2px;
+  padding: 4px 4px 6px;
+  border-bottom: 1px solid var(--hairline, var(--c-border));
+}
+
+.msg-menu__emoji {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease-out-strong, ease-out),
+    background-color 160ms var(--ease-out-strong, ease-out);
+  touch-action: manipulation;
+}
+
+.msg-menu__emoji:active {
+  transform: scale(0.88);
+}
+
+.msg-menu__emoji--on {
+  background: var(--c-selected);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .msg-menu__emoji:hover {
+    background: var(--c-surface-2);
+    transform: scale(1.12);
+  }
+}
+
+.msg__reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  animation: reaction-in 200ms var(--ease-out-strong, ease-out);
+  transition: transform 140ms var(--ease-out-strong, ease-out);
+  touch-action: manipulation;
+}
+
+.reaction--mine {
+  border-color: color-mix(in srgb, var(--c-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--c-accent) 22%, transparent);
+}
+
+.reaction:active {
+  transform: scale(0.94);
+}
+
+@keyframes reaction-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+.thread__pinned {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--hairline, var(--c-border));
+  background: var(--c-surface);
+}
+
+.thread__pinned-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-accent);
+  text-align: left;
+  cursor: pointer;
+}
+
+.thread__pinned-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.thread__pinned-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.thread__pinned-body {
+  overflow: hidden;
+  color: var(--c-text);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread__pinned-off {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--c-text-muted);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reaction {
+    animation: none;
+  }
+}
+
+.msg-menu__reactions {
+  margin: 0;
+  min-width: 0;
+  border-width: 0 0 1px;
+}
