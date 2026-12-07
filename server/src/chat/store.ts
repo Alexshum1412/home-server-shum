@@ -57,6 +57,12 @@ export interface MessageRec {
   /** Only these people count the line as unread (a missed call concerns those who missed it). */
   to: string[] | null;
   deletedAt: string | null;
+  /** The message this one answers (its id in the same conversation). */
+  reply: string | null;
+  /** Forwarded: the name of the person who wrote the original. */
+  fwd: string | null;
+  /** When the text was last changed by its author. */
+  editedAt: string | null;
 }
 
 const conversationSchema = z.object({
@@ -92,8 +98,11 @@ const messageLineSchema = z.object({
   sys: z.enum(['created', 'member-added', 'member-left', 'member-removed', 'call', 'call-missed']).nullable(),
   cid: z.string().nullable(),
   to: z.array(z.string()).nullable().optional(),
+  reply: z.string().nullable().optional(),
+  fwd: z.string().nullable().optional(),
 });
 const deleteLineSchema = z.object({ t: z.literal('d'), id: z.string(), at: z.string() });
+const editLineSchema = z.object({ t: z.literal('e'), id: z.string(), at: z.string(), text: z.string() });
 
 export interface NewMessage {
   sender: string | null;
@@ -104,6 +113,8 @@ export interface NewMessage {
   to?: string[] | null;
   /** Used for the attachment's file name; generated when absent. */
   id?: string;
+  reply?: string | null;
+  fwd?: string | null;
 }
 
 export interface ChatStore {
@@ -118,6 +129,7 @@ export interface ChatStore {
   messages(conversationId: string): Promise<readonly MessageRec[]>;
   append(conversationId: string, input: NewMessage): Promise<MessageRec>;
   markDeleted(conversationId: string, messageId: string): Promise<MessageRec | undefined>;
+  edit(conversationId: string, messageId: string, text: string): Promise<MessageRec | undefined>;
   readOf(conversationId: string): Record<string, number>;
   setRead(conversationId: string, userId: string, seq: number): boolean;
   forgetReader(userId: string): void;
@@ -200,9 +212,21 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
           att: message.data.att,
           to: message.data.to ?? null,
           deletedAt: null,
+          reply: message.data.reply ?? null,
+          fwd: message.data.fwd ?? null,
+          editedAt: null,
         };
         byId.set(rec.id, rec);
         list.push(rec);
+        continue;
+      }
+      const change = editLineSchema.safeParse(json);
+      if (change.success) {
+        const target = byId.get(change.data.id);
+        if (target && !target.deletedAt) {
+          target.text = change.data.text;
+          target.editedAt = change.data.at;
+        }
         continue;
       }
       const removal = deleteLineSchema.safeParse(json);
@@ -311,6 +335,9 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
           cid: input.cid ?? null,
           to: input.to ?? null,
           deletedAt: null,
+          reply: input.reply ?? null,
+          fwd: input.fwd ?? null,
+          editedAt: null,
         };
         await appendLine(conversationId, {
           t: 'm',
@@ -323,6 +350,8 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
           sys: rec.sys,
           cid: rec.cid,
           ...(rec.to ? { to: rec.to } : {}),
+          ...(rec.reply ? { reply: rec.reply } : {}),
+          ...(rec.fwd ? { fwd: rec.fwd } : {}),
         });
         list.push(rec);
         const conversation = conversationMap.get(conversationId);
@@ -344,6 +373,19 @@ export function createChatStore(options: ChatStoreOptions): ChatStore {
         rec.deletedAt = at;
         rec.text = '';
         rec.att = null;
+        return rec;
+      });
+    },
+
+    edit(conversationId, messageId, text) {
+      return queue.run(async () => {
+        const list = await messagesOf(conversationId);
+        const rec = list.find((item) => item.id === messageId);
+        if (!rec || rec.deletedAt) return undefined;
+        const at = isoNow(clock);
+        await appendLine(conversationId, { t: 'e', id: messageId, at, text });
+        rec.text = text;
+        rec.editedAt = at;
         return rec;
       });
     },

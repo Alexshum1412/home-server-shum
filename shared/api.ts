@@ -935,6 +935,12 @@ export interface ChatMessage {
   system: ChatSystemKind | null;
   /** The sender's own id for this message (only the sender gets it back); lets the page match its draft. */
   clientId: string | null;
+  /** The message this one answers: who wrote it and its first words. */
+  replyTo?: { id: string; senderName: string; text: string } | null;
+  /** Forwarded from another chat: the name of the person who wrote the original. */
+  forwardedFrom?: string | null;
+  /** Set when the author changed the text. */
+  editedAt?: string | null;
 }
 
 /** family — one room for everybody; direct — two people; group — chosen people. */

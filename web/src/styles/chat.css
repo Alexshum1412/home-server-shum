@@ -1572,3 +1572,315 @@ fieldset.chips.chips--set.chips--bar {
   background: rgb(127 127 127 / 0.18);
   font-size: 0.92em;
 }
+
+/* ==========================================================================================
+ * On a phone an open conversation is the whole screen between the top bar and the tab bar,
+ * edge to edge, like Telegram: no card, no guessed height, no gap above the tab bar.
+ * ========================================================================================== */
+@media (max-width: 768px) {
+  .shell__main:has(.thread) {
+    --top-bar: calc(env(safe-area-inset-top, 0px) + var(--sp-2) * 2 + var(--tap-min) + 1px);
+  }
+
+  .chat--thread .thread,
+  .shell__main:has(.thread--olivia) .thread--olivia {
+    position: fixed;
+    z-index: 5;
+    top: var(--top-bar, 3.8rem);
+    right: 0;
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
+    left: 0;
+    height: auto;
+    min-height: 0;
+    border-radius: 0;
+  }
+
+  .chat--thread .thread .composer,
+  .thread--olivia .composer {
+    padding-bottom: 0.5rem;
+  }
+}
+
+/* --- a message's menu: answer, copy, forward, edit, delete -------------------------------- */
+.msg {
+  -webkit-touch-callout: none;
+}
+
+.msg__bubble {
+  user-select: text;
+}
+
+@media (pointer: coarse) {
+  .msg__bubble {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+.msg--highlight .msg__bubble {
+  animation: msg-flash 1.2s var(--ease-out-strong, ease-out);
+}
+
+@keyframes msg-flash {
+  0%,
+  35% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 55%, transparent);
+  }
+}
+
+.msg__more {
+  display: none;
+  min-width: 1.6rem;
+  min-height: 1.4rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .msg:hover .msg__more,
+  .msg__more:focus-visible {
+    display: inline-block;
+  }
+
+  .msg__more:hover {
+    opacity: 1;
+  }
+}
+
+.msg__forwarded {
+  margin: 0 0 0.2rem;
+  color: var(--tg-link);
+  font-size: 0.8rem;
+  font-weight: var(--fw-medium);
+}
+
+.msg__quote {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 0 0 0.3rem;
+  padding: 0.25rem 0.55rem;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tg-link) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--tg-link);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.msg__quote-name {
+  color: var(--tg-link);
+  font-size: 0.82rem;
+  font-weight: var(--fw-semibold);
+}
+
+.msg__quote-text {
+  overflow: hidden;
+  font-size: 0.86rem;
+  opacity: 0.85;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-menu-scrim {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+}
+
+.msg-menu-scrim--dim {
+  display: grid;
+  place-items: center;
+  padding: var(--sp-4);
+  background: var(--c-overlay);
+  animation: fade-in 160ms ease-out;
+}
+
+.msg-menu {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  width: 13rem;
+  padding: 0.35rem;
+  border: 1px solid var(--hairline, var(--c-border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--c-surface) 92%, transparent);
+  box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.55);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  transform-origin: top left;
+  animation: menu-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.msg-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.6rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+}
+
+.msg-menu__item:active,
+.msg-menu__item:focus-visible {
+  background: var(--c-selected);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .msg-menu__item:hover {
+    background: var(--c-selected);
+  }
+}
+
+.msg-menu__item--danger {
+  color: var(--c-bad);
+}
+
+.forward {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: min(100%, 24rem);
+  max-height: min(80vh, 32rem);
+  padding: var(--sp-4);
+  border: 1px solid var(--hairline, var(--c-border));
+  border-radius: 18px;
+  background: var(--c-surface);
+  box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.6);
+  animation: menu-in 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.forward__title {
+  margin: 0;
+  font-weight: var(--fw-semibold);
+}
+
+.forward__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.forward__item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.2rem;
+  padding: 0.3rem 0.4rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.forward__item:active,
+.forward__item:focus-visible {
+  background: var(--c-selected);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .forward__item:hover {
+    background: var(--c-selected);
+  }
+}
+
+/* --- the bar above the composer: «Ответ: …» / «Изменение сообщения» ---------------------- */
+.composer__context {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.75rem;
+  border-top: 1px solid var(--hairline, var(--c-border));
+  background: var(--tg-bar);
+  color: var(--tg-link);
+  animation: context-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes context-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.composer__context-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer__context-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: var(--fw-semibold);
+}
+
+.composer__context-text {
+  margin: 0;
+  overflow: hidden;
+  color: var(--c-text-muted);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer__context-close {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--c-text-muted);
+  cursor: pointer;
+}
+
+.thread__flash {
+  position: absolute;
+  bottom: 5.5rem;
+  left: 50%;
+  z-index: 3;
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font-size: 0.88rem;
+  transform: translateX(-50%);
+  animation: context-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  pointer-events: none;
+}
+
+.thread {
+  position: relative;
+}

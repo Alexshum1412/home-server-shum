@@ -687,3 +687,53 @@ describe('live events', () => {
     mine.close();
   });
 });
+
+describe('family chat: like Telegram', () => {
+  it('answers a message, shows what it answers, and drops a reference to another chat', async () => {
+    const first = (await send(mama, 'family', 'Кто купит хлеб?')).body;
+    const answer = await call<ChatMessage>(mama, 'POST', '/api/chat/conversations/family/messages', {
+      text: 'Я куплю',
+      replyTo: first.id,
+    });
+    expect(answer.body.replyTo).toEqual({ id: first.id, senderName: 'Мама', text: 'Кто купит хлеб?' });
+    const room = await direct(mama, ids.sasha);
+    const stray = await call<ChatMessage>(mama, 'POST', `/api/chat/conversations/${room.id}/messages`, {
+      text: 'Привет',
+      replyTo: first.id,
+    });
+    expect(stray.body.replyTo).toBeNull();
+  });
+
+  it('edits only one’s own message and marks it as changed', async () => {
+    const mine = (await send(mama, 'family', 'Встреча в 18')).body;
+    const edited = await call<ChatMessage>(
+      mama,
+      'POST',
+      `/api/chat/conversations/family/messages/${mine.id}/edit`,
+      {
+        text: 'Встреча в 19',
+      },
+    );
+    expect(edited.body).toMatchObject({ text: 'Встреча в 19' });
+    expect(edited.body.editedAt).toBeTruthy();
+    expect(
+      (await call(sasha, 'POST', `/api/chat/conversations/family/messages/${mine.id}/edit`, { text: 'нет' }))
+        .status,
+    ).toBe(403);
+    const page = await call<ChatMessagesResponse>(sasha, 'GET', '/api/chat/conversations/family/messages');
+    expect(page.body.messages.at(-1)?.text).toBe('Встреча в 19');
+  });
+
+  it('forwards a message to another chat with the name of its author', async () => {
+    const original = (await send(sasha, 'family', 'Рецепт пирога')).body;
+    const room = await direct(mama, ids.papa);
+    const copy = await call<ChatMessage>(
+      mama,
+      'POST',
+      `/api/chat/conversations/family/messages/${original.id}/forward`,
+      { to: room.id },
+    );
+    expect(copy.body).toMatchObject({ text: 'Рецепт пирога', forwardedFrom: 'Саша', senderName: 'Мама' });
+    expect(copy.body.conversationId).toBe(room.id);
+  });
+});

@@ -418,6 +418,7 @@ export async function buildApp(options: BuildAppOptions): Promise<DashboardApp> 
   const freeBytes = options.freeBytes ?? statfsFree;
   const chatStore = createChatStore({ dir: config.chatDir, clock, onError: (message) => log.warn(message) });
   const chat = createChatService({
+    now: () => clock().getTime(),
     store: chatStore,
     users,
     hub,

@@ -73,6 +73,8 @@ export function classifyAttachment(name: string, head: Buffer): { kind: ChatAtta
 }
 
 export interface ChatServiceOptions {
+  /** The time of the server (tests set their own). */
+  now?: () => number;
   store: ChatStore;
   users: UserStore;
   hub: RealtimeHub;
@@ -94,7 +96,17 @@ export interface ChatService {
   removeMember(me: StoredUser, id: string, memberId: string): Promise<ChatConversation>;
   leave(me: StoredUser, id: string): Promise<void>;
   messages(me: StoredUser, id: string, before: number | null, limit: number): Promise<ChatMessagesResponse>;
-  send(me: StoredUser, id: string, text: string, clientId: string | null): Promise<ChatMessage>;
+  send(
+    me: StoredUser,
+    id: string,
+    text: string,
+    clientId: string | null,
+    replyTo?: string | null,
+  ): Promise<ChatMessage>;
+  /** Changes the text of one's own message (Telegram-like, within two days). */
+  editMessage(me: StoredUser, id: string, messageId: string, text: string): Promise<ChatMessage>;
+  /** Sends a copy of a message (its text and its file) to another chat, with «Переслано от …». */
+  forward(me: StoredUser, fromId: string, messageId: string, toId: string): Promise<ChatMessage>;
   sendAttachment(
     me: StoredUser,
     id: string,
@@ -160,7 +172,9 @@ export function createChatService(options: ChatServiceOptions): ChatService {
     conversationId: string,
     dir: Map<string, StoredUser>,
     me?: string,
+    all?: readonly MessageRec[],
   ): ChatMessage {
+    const quoted = message.reply && all ? all.find((item) => item.id === message.reply) : undefined;
     return {
       id: message.id,
       conversationId,
@@ -180,6 +194,11 @@ export function createChatService(options: ChatServiceOptions): ChatService {
       deleted: message.deletedAt !== null,
       system: message.sys,
       clientId: me !== undefined && message.sender === me ? message.cid : null,
+      replyTo: quoted
+        ? { id: quoted.id, senderName: nameIn(dir, quoted.sender), text: previewOf(quoted) }
+        : null,
+      forwardedFrom: message.fwd,
+      editedAt: message.editedAt,
     };
   }
 
@@ -251,7 +270,7 @@ export function createChatService(options: ChatServiceOptions): ChatService {
   ): Promise<ChatMessage> {
     const dir = await directory();
     const targets = memberIds(rec, dir);
-    const view = messageView(message, rec.id, dir);
+    const view = messageView(message, rec.id, dir, undefined, await store.messages(rec.id));
     for (const id of targets) {
       hub.publish([id], {
         type: 'message',
@@ -446,12 +465,12 @@ export function createChatService(options: ChatServiceOptions): ChatService {
       const size = Math.min(Math.max(limit, 1), PAGE_MAX);
       const start = Math.max(0, stop - size);
       return {
-        messages: all.slice(start, stop).map((message) => messageView(message, rec.id, dir, me.id)),
+        messages: all.slice(start, stop).map((message) => messageView(message, rec.id, dir, me.id, all)),
         more: start > 0,
       };
     },
 
-    async send(me, id, text, clientId) {
+    async send(me, id, text, clientId, replyTo) {
       const rec = requireConversation(me, id);
       const body = cleanText(text);
       if (body === '') throw new ChatError(400, 'empty', 'Напишите сообщение.');
@@ -465,8 +484,60 @@ export function createChatService(options: ChatServiceOptions): ChatService {
           .find((item) => item.sender === me.id && item.cid === clientId);
         if (earlier) return messageView(earlier, rec.id, await directory(), me.id);
       }
-      const message = await store.append(rec.id, { sender: me.id, text: body, cid: clientId });
+      // An answer refers to a message of the same chat; a reference to anything else is dropped, not trusted.
+      const reply =
+        replyTo && (await store.messages(rec.id)).some((item) => item.id === replyTo && !item.deletedAt)
+          ? replyTo
+          : null;
+      const message = await store.append(rec.id, { sender: me.id, text: body, cid: clientId, reply });
       return deliver(rec, message, me);
+    },
+
+    async editMessage(me, id, messageId, text) {
+      const rec = requireConversation(me, id);
+      const target = (await store.messages(rec.id)).find((item) => item.id === messageId);
+      if (!target || target.deletedAt) throw new ChatError(404, 'not_found', 'Такого сообщения нет.');
+      if (target.sender !== me.id)
+        throw new ChatError(403, 'forbidden', 'Изменить можно только своё сообщение.');
+      if (target.sys) throw new ChatError(400, 'bad_request', 'Это сообщение изменить нельзя.');
+      if ((options.now ?? Date.now)() - Date.parse(target.at) > 48 * 3_600_000) {
+        throw new ChatError(400, 'too_old', 'Сообщение старше двух дней: изменить его уже нельзя.');
+      }
+      const body = cleanText(text);
+      if (body === '' && !target.att) throw new ChatError(400, 'empty', 'Напишите сообщение.');
+      if (body.length > MESSAGE_MAX) {
+        throw new ChatError(413, 'too_long', `Сообщение слишком длинное: не больше ${MESSAGE_MAX} знаков.`);
+      }
+      const changed = await store.edit(rec.id, messageId, body);
+      if (!changed) throw new ChatError(404, 'not_found', 'Такого сообщения нет.');
+      const dir = await directory();
+      const view = messageView(changed, rec.id, dir, undefined, await store.messages(rec.id));
+      hub.publish(memberIds(rec, dir), { type: 'message', message: view });
+      return { ...view, clientId: changed.cid };
+    },
+
+    async forward(me, fromId, messageId, toId) {
+      const from = requireConversation(me, fromId);
+      const to = requireConversation(me, toId);
+      const source = (await store.messages(from.id)).find((item) => item.id === messageId);
+      if (!source || source.deletedAt || source.sys)
+        throw new ChatError(404, 'not_found', 'Такого сообщения нет.');
+      const dir = await directory();
+      const author = source.fwd ?? nameIn(dir, source.sender);
+      const id = newId();
+      if (source.att) {
+        const target = store.attachmentPath(to.id, id);
+        await fsp.mkdir(path.dirname(target), { recursive: true });
+        await fsp.copyFile(store.attachmentPath(from.id, source.id), target);
+      }
+      const message = await store.append(to.id, {
+        id,
+        sender: me.id,
+        text: source.text,
+        att: source.att,
+        fwd: author,
+      });
+      return deliver(to, message, me);
     },
 
     async sendAttachment(me, id, input, body) {

@@ -1,15 +1,20 @@
 import {
   ArrowDown,
   ArrowLeft,
+  Copy,
   Download,
   FileText,
+  Forward,
   Paperclip,
+  Pencil,
   Phone,
+  Reply,
   RotateCw,
   SendHorizontal,
   Trash2,
   Users,
   Video,
+  X,
 } from 'lucide-preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ChatConversation, ChatMessage, ChatMessagesResponse, ChatPerson } from '../../../shared/api.ts';
@@ -21,6 +26,7 @@ import { formatBytes } from '../lib/format.ts';
 import { useRealtime } from '../lib/realtime.ts';
 import { putRaw } from '../lib/upload.ts';
 import { Avatar } from './Avatar.tsx';
+import { useChat } from './ChatProvider.tsx';
 import { GroupDialog } from './Dialogs.tsx';
 import { dayLabel, formatClock, sameDay, splitLinks } from './format.ts';
 
@@ -30,6 +36,7 @@ const NEAR_BOTTOM_PX = 140;
 interface Pending {
   clientId: string;
   text: string;
+  replyTo: ChatMessage | null;
   file: File | null;
   progress: number | null;
   failed: string | null;
@@ -142,6 +149,26 @@ export function Thread(props: {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showGroup, setShowGroup] = useState(false);
   const [notice, setNotice] = useState('');
+  /** The message whose menu is open (a long press on a phone, a right click on a computer). */
+  const [menu, setMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const chatList = useChat().list;
+
+  // Escape closes the menu and the forward window.
+  useEffect(() => {
+    if (!menu && !forwarding) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMenu(null);
+      setForwarding(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menu, forwarding]);
   const scroller = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -276,6 +303,7 @@ export function Thread(props: {
         const sent = await apiPost<ChatMessage>(`${base}/messages`, {
           text: item.text,
           clientId: item.clientId,
+          replyTo: item.replyTo?.id ?? null,
         });
         stick.current = true;
         merge([sent]);
@@ -291,9 +319,21 @@ export function Thread(props: {
     const body = text.trim();
     if (body === '') return;
     setText('');
+    if (field.current) field.current.style.height = 'auto';
+    if (editing) {
+      const target = editing;
+      setEditing(null);
+      apiPost<ChatMessage>(`${base}/messages/${target.id}/edit`, { text: body })
+        .then((changed) => merge([changed]))
+        .catch((error: unknown) => setNotice(explain(error)));
+      return;
+    }
+    const quoted = replyTo;
+    setReplyTo(null);
     const item: Pending = {
       clientId: newClientId(),
       text: body,
+      replyTo: quoted,
       file: null,
       progress: null,
       failed: null,
@@ -324,6 +364,7 @@ export function Thread(props: {
         clientId: newClientId(),
         // The typed text goes with the first file only.
         text: index === 0 ? text.trim() : '',
+        replyTo: null,
         file,
         progress: 0,
         failed: null,
@@ -346,7 +387,94 @@ export function Thread(props: {
     }
   }
 
+  function openMenu(message: ChatMessage, x: number, y: number) {
+    if (message.deleted || message.system) return;
+    // a short vibration on phones that allow it: the press was heard
+    navigator.vibrate?.(8);
+    setMenu({ message, x, y });
+  }
+
+  function startPress(message: ChatMessage, event: PointerEvent) {
+    if (event.pointerType === 'mouse') return;
+    const x = event.clientX;
+    const y = event.clientY;
+    press.current = { x, y, timer: window.setTimeout(() => openMenu(message, x, y), 420) };
+  }
+
+  function movePress(event: PointerEvent) {
+    const p = press.current;
+    if (p && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 10) endPress();
+  }
+
+  function endPress() {
+    if (press.current) window.clearTimeout(press.current.timer);
+    press.current = null;
+  }
+
+  async function copy(message: ChatMessage) {
+    setMenu(null);
+    try {
+      await navigator.clipboard.writeText(message.text);
+      setNotice('');
+      setFlash('Текст скопирован');
+      window.setTimeout(() => setFlash(null), 1600);
+    } catch {
+      setNotice('Не получилось скопировать: браузер не дал доступ к буферу обмена.');
+    }
+  }
+
+  function answer(message: ChatMessage) {
+    setMenu(null);
+    setEditing(null);
+    setReplyTo(message);
+    field.current?.focus();
+  }
+
+  function startEdit(message: ChatMessage) {
+    setMenu(null);
+    setReplyTo(null);
+    setEditing(message);
+    setText(message.text);
+    requestAnimationFrame(() => {
+      const element = field.current;
+      if (!element) return;
+      element.focus();
+      grow(element);
+    });
+  }
+
+  async function forwardTo(targetId: string) {
+    const message = forwarding;
+    setForwarding(null);
+    if (!message) return;
+    try {
+      await apiPost(`${base}/messages/${message.id}/forward`, { to: targetId });
+      props.onListChanged();
+      setFlash('Переслано');
+      window.setTimeout(() => setFlash(null), 1600);
+    } catch (error) {
+      setNotice(explain(error));
+    }
+  }
+
+  function jumpTo(messageId: string) {
+    const element = scroller.current?.querySelector<HTMLElement>(`[data-id="${messageId}"]`);
+    if (!element) return;
+    element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    element.classList.add('msg--highlight');
+    window.setTimeout(() => element.classList.remove('msg--highlight'), 1200);
+  }
+
+  const canEdit = (message: ChatMessage) =>
+    message.senderId === me.id && !message.deleted && Date.now() - Date.parse(message.at) < 48 * 3_600_000;
+
   function onKey(event: KeyboardEvent) {
+    if (event.key === 'Escape' && (replyTo || editing)) {
+      setReplyTo(null);
+      if (editing) setText('');
+      setEditing(null);
+      return;
+    }
     // On a phone Enter is a new line (the arrow sends); on a computer Enter sends, Shift+Enter is a new line.
     if (event.key === 'Enter' && !event.shiftKey && !touchOnly.current && !event.isComposing) submit(event);
   }
@@ -447,8 +575,20 @@ export function Thread(props: {
                     {message.system ? (
                       <p class="msg msg--system">{message.text}</p>
                     ) : (
+                      // biome-ignore lint/a11y/noStaticElementInteractions: a long press and a right click open the menu; the «⋯» button opens it from the keyboard
                       <div
                         class={`msg${mine ? ' msg--mine' : ''}${groupedWithPrevious ? ' msg--grouped' : ''}`}
+                        data-id={message.id}
+                        onContextMenu={(event) => {
+                          if (message.deleted) return;
+                          event.preventDefault();
+                          openMenu(message, event.clientX, event.clientY);
+                        }}
+                        onPointerDown={(event) => startPress(message, event)}
+                        onPointerMove={movePress}
+                        onPointerUp={endPress}
+                        onPointerCancel={endPress}
+                        onDblClick={() => !message.deleted && answer(message)}
                       >
                         {!mine && !isDirect && !groupedWithPrevious ? (
                           <p class="msg__author">{message.senderName}</p>
@@ -458,6 +598,19 @@ export function Thread(props: {
                             <p class="msg__deleted">Сообщение удалено</p>
                           ) : (
                             <>
+                              {message.forwardedFrom ? (
+                                <p class="msg__forwarded">Переслано от {message.forwardedFrom}</p>
+                              ) : null}
+                              {message.replyTo ? (
+                                <button
+                                  type="button"
+                                  class="msg__quote"
+                                  onClick={() => message.replyTo && jumpTo(message.replyTo.id)}
+                                >
+                                  <span class="msg__quote-name">{message.replyTo.senderName}</span>
+                                  <span class="msg__quote-text">{message.replyTo.text}</span>
+                                </button>
+                              ) : null}
                               <AttachmentView message={message} />
                               {message.text ? (
                                 <p class="msg__text">
@@ -467,12 +620,20 @@ export function Thread(props: {
                             </>
                           )}
                           <p class="msg__meta">
+                            {message.editedAt && !message.deleted ? <span>изменено</span> : null}
                             <time dateTime={message.at}>{formatClock(message.at)}</time>
                             {mine && !message.deleted ? <span>{readLabel(message)}</span> : null}
-                            {mine && !message.deleted ? (
-                              <button type="button" class="msg__delete" onClick={() => void remove(message)}>
-                                <Trash2 size={14} aria-hidden="true" />
-                                <span class="visually-hidden">Удалить сообщение</span>
+                            {!message.deleted ? (
+                              <button
+                                type="button"
+                                class="msg__more"
+                                aria-label="Действия с сообщением"
+                                onClick={(event) => {
+                                  const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
+                                  openMenu(message, r.left, r.bottom);
+                                }}
+                              >
+                                ⋯
                               </button>
                             ) : null}
                           </p>
@@ -554,6 +715,34 @@ export function Thread(props: {
           {notice}
         </p>
       ) : null}
+      {flash ? (
+        <p class="thread__flash" role="status">
+          {flash}
+        </p>
+      ) : null}
+      {replyTo || editing ? (
+        <div class="composer__context">
+          {editing ? <Pencil size={18} aria-hidden="true" /> : <Reply size={18} aria-hidden="true" />}
+          <div class="composer__context-body">
+            <p class="composer__context-title">
+              {editing ? 'Изменение сообщения' : `Ответ: ${replyTo?.senderName}`}
+            </p>
+            <p class="composer__context-text">{(editing ?? replyTo)?.text || 'Вложение'}</p>
+          </div>
+          <button
+            type="button"
+            class="composer__context-close"
+            aria-label={editing ? 'Не изменять' : 'Не отвечать'}
+            onClick={() => {
+              if (editing) setText('');
+              setEditing(null);
+              setReplyTo(null);
+            }}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       <form class="composer" onSubmit={submit}>
         <label class="button button--quiet composer__attach" htmlFor={`${id}-file`}>
           <Paperclip size={22} aria-hidden="true" />
@@ -587,6 +776,105 @@ export function Thread(props: {
           <span class="visually-hidden">Отправить</span>
         </button>
       </form>
+      {menu ? (
+        // biome-ignore lint/a11y/noStaticElementInteractions: a tap outside closes the menu; Escape closes it from the keyboard
+        // biome-ignore lint/a11y/useKeyWithClickEvents: a tap outside closes the menu; Escape closes it from the keyboard
+        <div class="msg-menu-scrim" onClick={() => setMenu(null)} onContextMenu={(e) => e.preventDefault()}>
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: only stops a click from reaching the backdrop */}
+          <div
+            class="msg-menu"
+            role="menu"
+            style={{
+              left: `${Math.min(menu.x, window.innerWidth - 216)}px`,
+              top: `${Math.min(menu.y, window.innerHeight - 236)}px`,
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button type="button" role="menuitem" class="msg-menu__item" onClick={() => answer(menu.message)}>
+              <Reply size={18} aria-hidden="true" />
+              Ответить
+            </button>
+            {menu.message.text ? (
+              <button
+                type="button"
+                role="menuitem"
+                class="msg-menu__item"
+                onClick={() => void copy(menu.message)}
+              >
+                <Copy size={18} aria-hidden="true" />
+                Копировать
+              </button>
+            ) : null}
+            <button
+              type="button"
+              role="menuitem"
+              class="msg-menu__item"
+              onClick={() => {
+                setForwarding(menu.message);
+                setMenu(null);
+              }}
+            >
+              <Forward size={18} aria-hidden="true" />
+              Переслать
+            </button>
+            {canEdit(menu.message) && menu.message.text ? (
+              <button
+                type="button"
+                role="menuitem"
+                class="msg-menu__item"
+                onClick={() => startEdit(menu.message)}
+              >
+                <Pencil size={18} aria-hidden="true" />
+                Изменить
+              </button>
+            ) : null}
+            {menu.message.senderId === me.id ? (
+              <button
+                type="button"
+                role="menuitem"
+                class="msg-menu__item msg-menu__item--danger"
+                onClick={() => {
+                  const target = menu.message;
+                  setMenu(null);
+                  void remove(target);
+                }}
+              >
+                <Trash2 size={18} aria-hidden="true" />
+                Удалить
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {forwarding ? (
+        // biome-ignore lint/a11y/noStaticElementInteractions: a click outside closes the window; Escape and «Отмена» do the same from the keyboard
+        // biome-ignore lint/a11y/useKeyWithClickEvents: a click outside closes the window; Escape and «Отмена» do the same from the keyboard
+        <div class="msg-menu-scrim msg-menu-scrim--dim" onClick={() => setForwarding(null)}>
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: only stops a click from reaching the backdrop */}
+          <div
+            class="forward"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Переслать сообщение"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <p class="forward__title">Переслать в…</p>
+            <ul class="forward__list">
+              {(chatList?.conversations ?? []).map((target) => (
+                <li key={target.id}>
+                  <button type="button" class="forward__item" onClick={() => void forwardTo(target.id)}>
+                    <Avatar id={target.id} name={target.title} group={target.kind !== 'direct'} />
+                    <span>{target.id === id ? `${target.title} (этот чат)` : target.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button type="button" class="button button--quiet" onClick={() => setForwarding(null)}>
+              Отмена
+            </button>
+          </div>
+        </div>
+      ) : null}
       {showGroup ? (
         <GroupDialog
           conversation={conversation}

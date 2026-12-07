@@ -23,7 +23,13 @@ const clientIdSchema = z
   .regex(/^[A-Za-z0-9_-]+$/)
   .nullish();
 
-const sendBody = z.object({ text: z.string().max(MESSAGE_MAX * 2), clientId: clientIdSchema });
+const sendBody = z.object({
+  text: z.string().max(MESSAGE_MAX * 2),
+  clientId: clientIdSchema,
+  replyTo: z.string().max(64).nullable().optional(),
+});
+const editBody = z.object({ text: z.string().max(MESSAGE_MAX * 2) });
+const forwardBody = z.object({ to: z.string().max(64) });
 const directBody = z.object({ userId: z.string().max(64) });
 const groupBody = z.object({ title: z.string().max(200), memberIds: z.array(z.string().max(64)).max(30) });
 const titleBody = z.object({ title: z.string().max(200) });
@@ -201,7 +207,13 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
       const limited = throttled(reply, sendLimiter, me.id);
       if (limited) return limited;
       try {
-        return await chat.send(me, id.data, body.data.text, body.data.clientId ?? null);
+        return await chat.send(
+          me,
+          id.data,
+          body.data.text,
+          body.data.clientId ?? null,
+          body.data.replyTo ?? null,
+        );
       } catch (error) {
         return fail(reply, error);
       }
@@ -254,6 +266,46 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRouteDeps): v
       return fail(reply, error);
     }
   });
+
+  app.post(
+    '/api/chat/conversations/:id/messages/:messageId/edit',
+    { preHandler: guards.requireUser },
+    async (request, reply) => {
+      const params = request.params as { id: string; messageId: string };
+      const id = idParam.safeParse(params.id);
+      const messageId = idParam.safeParse(params.messageId);
+      const body = editBody.safeParse(request.body);
+      if (!id.success || !messageId.success || !body.success)
+        return sendError(reply, 400, 'bad_request', 'Напишите сообщение.');
+      try {
+        return await chat.editMessage(currentUser(request), id.data, messageId.data, body.data.text);
+      } catch (error) {
+        return fail(reply, error);
+      }
+    },
+  );
+
+  app.post(
+    '/api/chat/conversations/:id/messages/:messageId/forward',
+    { preHandler: guards.requireUser },
+    async (request, reply) => {
+      const me = currentUser(request);
+      const params = request.params as { id: string; messageId: string };
+      const id = idParam.safeParse(params.id);
+      const messageId = idParam.safeParse(params.messageId);
+      const body = forwardBody.safeParse(request.body);
+      const to = body.success ? idParam.safeParse(body.data.to) : null;
+      if (!id.success || !messageId.success || !to?.success)
+        return sendError(reply, 400, 'bad_request', 'Выберите, куда переслать.');
+      const limited = throttled(reply, sendLimiter, me.id);
+      if (limited) return limited;
+      try {
+        return await chat.forward(me, id.data, messageId.data, to.data);
+      } catch (error) {
+        return fail(reply, error);
+      }
+    },
+  );
 
   app.post(
     '/api/chat/conversations/:id/messages/:messageId/delete',
