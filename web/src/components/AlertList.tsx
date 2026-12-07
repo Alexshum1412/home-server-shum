@@ -11,7 +11,7 @@ const CLAMP_FROM_CHARS = 110;
  * It is never collapsed: a clamp must not cut off exactly the part that says what to do.
  */
 export function splitNextStep(text: string): { lead: string; step: string } {
-  const sentences = text.split(/(?<=[.!?…])s+/).filter((part) => part.trim() !== '');
+  const sentences = text.split(/(?<=[.!?…])\s+/).filter((part) => part.trim() !== '');
   if (sentences.length < 2) return { lead: text, step: '' };
   return { lead: sentences.slice(0, -1).join(' '), step: sentences[sentences.length - 1] ?? '' };
 }
@@ -62,14 +62,67 @@ function AlertItem(props: { alert: Alert; compact: boolean }) {
  * «Подробнее» button, so the cinema stays near the top; the full text stays in the page.
  */
 export function AlertList(props: { alerts: readonly Alert[]; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
   if (props.alerts.length === 0) return null;
+  const sorted = sortAlerts(props.alerts);
+  // Home page: critical problems stay in full; two or more warnings fold into one quiet line that opens the list,
+  // so the first screen of a phone shows the sections and not three big cards.
+  const critical = sorted.filter((alert) => alert.level === 'critical');
+  const rest = sorted.filter((alert) => alert.level !== 'critical');
+  if (props.compact && rest.length >= 2) {
+    const top = ALERT_LEVEL[rest[0]?.level ?? 'warning'];
+    const TopIcon = STATUS_ICONS[top.icon];
+    return (
+      <section class="alerts" aria-label="Важные сообщения">
+        {critical.length > 0 ? (
+          <ul class="alerts__list">
+            {critical.map((alert) => (
+              <AlertItem key={alert.id} alert={alert} compact />
+            ))}
+          </ul>
+        ) : null}
+        <div class={`alerts-fold alert alert--${top.tone}${open ? ' alerts-fold--open' : ''}`}>
+          <button
+            type="button"
+            class="alerts-fold__toggle"
+            aria-expanded={open ? 'true' : 'false'}
+            onClick={() => setOpen(!open)}
+          >
+            <TopIcon class="alert__icon" size={20} aria-hidden="true" />
+            <span class="alerts-fold__text">
+              <span class="alert__title">{plural(rest.length)}</span>
+              <span class="alerts-fold__titles">{rest.map((alert) => alert.title).join(' · ')}</span>
+            </span>
+            <span class="alerts-fold__chevron" aria-hidden="true" />
+          </button>
+          {open ? (
+            <ul class="alerts__list alerts-fold__list">
+              {rest.map((alert) => (
+                <AlertItem key={alert.id} alert={alert} compact={false} />
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
   return (
     <section class="alerts" aria-label="Важные сообщения">
       <ul class="alerts__list">
-        {sortAlerts(props.alerts).map((alert) => (
+        {sorted.map((alert) => (
           <AlertItem key={alert.id} alert={alert} compact={props.compact === true} />
         ))}
       </ul>
     </section>
   );
+}
+
+function plural(n: number): string {
+  const tail =
+    n % 10 === 1 && n % 100 !== 11
+      ? 'предупреждение'
+      : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
+        ? 'предупреждения'
+        : 'предупреждений';
+  return `${n} ${tail}`;
 }

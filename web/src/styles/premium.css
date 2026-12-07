@@ -1048,3 +1048,68 @@ h3 {
     display: none;
   }
 }
+
+/* Home: several warnings fold into one line */
+.alerts-fold {
+  display: block;
+  padding: 0;
+}
+
+.alerts-fold__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 3.5rem;
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.alerts-fold__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.alerts-fold__titles {
+  overflow: hidden;
+  color: var(--c-text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alerts-fold__chevron {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.25rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  opacity: 0.6;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 200ms var(--ease-out-strong);
+}
+
+.alerts-fold--open .alerts-fold__chevron {
+  transform: rotate(225deg) translateY(-2px);
+}
+
+.alerts-fold__list {
+  display: grid;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3) var(--sp-3);
+  animation: page-in 200ms var(--ease-out-strong) both;
+}
+
+.alerts-fold__list .alert {
+  box-shadow: none;
+}
