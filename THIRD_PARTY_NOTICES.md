@@ -23,3 +23,12 @@ npm dependencies keep their own licenses (see `package-lock.json`; summary in `d
 | Qwen2.5-1.5B-Instruct GGUF (language model) | https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF | Apache-2.0 |
 | LibreHardwareMonitor (optional temperature source) | https://github.com/LibreHardwareMonitor/LibreHardwareMonitor | MPL-2.0 |
 | cloudflared (optional tunnel) | https://github.com/cloudflare/cloudflared | Apache-2.0 |
+
+## Design skills for Claude Code (added 2026-12)
+
+Instruction files used only while developing the portal; they are not part of the running server.
+
+| Path | Source | License |
+|---|---|---|
+| `.claude/skills/impeccable` | https://github.com/pbakaus/impeccable | Apache License 2.0 |
+| `.claude/skills/emil-design-eng`, `improve-animations`, `mobile-native`, `fix-layout-shift`, `apple-design`, `gestures`, `animation-performance` | https://github.com/emilkowalski/skills | see the source repository |
