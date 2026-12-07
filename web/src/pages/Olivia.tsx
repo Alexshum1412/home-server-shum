@@ -3,6 +3,7 @@ import {
   Download,
   FileText,
   FolderOpen,
+  Mic,
   SendHorizontal,
   Sparkles,
   Square,
@@ -19,6 +20,7 @@ import type {
 import { apiGet, apiPost, NO_CONNECTION, toFailure } from '../api.ts';
 import { PosterCard } from '../cinema/Poster.tsx';
 import { RichText } from '../components/RichText.tsx';
+import { DICTATION_HINT, dictationSupported, useDictation } from '../lib/dictation.ts';
 import { formatBytes } from '../lib/format.ts';
 import { navigate } from '../router.ts';
 
@@ -247,6 +249,8 @@ export function OliviaThread(props: { onBack: () => void }) {
     { id: 0, from: 'olivia', text: WELCOME, at: clock(new Date()) },
   ]);
   const [text, setText] = useState('');
+  const dictation = useDictation((said) => setText(said));
+  const canDictate = dictationSupported();
   const [busy, setBusy] = useState(false);
   const [working, setWorking] = useState('');
   const [smart, setSmart] = useState(true);
@@ -518,10 +522,19 @@ export function OliviaThread(props: { onBack: () => void }) {
           </button>
         ))}
       </fieldset>
+      {dictation.error ? (
+        <p class="composer__notice" role="alert">
+          {dictation.error}{' '}
+          <button type="button" class="text-link" onClick={dictation.clearError}>
+            Понятно
+          </button>
+        </p>
+      ) : null}
       <form
         class="composer"
         onSubmit={(event) => {
           event.preventDefault();
+          dictation.stop();
           void ask(text);
         }}
       >
@@ -558,6 +571,19 @@ export function OliviaThread(props: { onBack: () => void }) {
           >
             <Square size={20} aria-hidden="true" />
             <span class="visually-hidden">Стоп</span>
+          </button>
+        ) : (text.trim() === '' || dictation.listening) && canDictate ? (
+          <button
+            type="button"
+            class={`button button--primary composer__send${dictation.listening ? ' composer__send--listening' : ''}`}
+            title={DICTATION_HINT}
+            aria-pressed={dictation.listening}
+            onClick={() => (dictation.listening ? dictation.stop() : dictation.start(text))}
+          >
+            <Mic size={22} aria-hidden="true" />
+            <span class="visually-hidden">
+              {dictation.listening ? 'Остановить диктовку' : DICTATION_HINT}
+            </span>
           </button>
         ) : (
           <button type="submit" class="button button--primary composer__send" disabled={text.trim() === ''}>

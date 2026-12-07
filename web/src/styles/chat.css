@@ -2203,3 +2203,21 @@ fieldset.chips.chips--set.chips--bar {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+/* Dictation: the mic glows while the browser listens */
+.composer__send--listening {
+  animation: listening 1.4s ease-in-out infinite;
+}
+
+@keyframes listening {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-accent) 28%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__send--listening {
+    animation: none;
+    outline: 2px solid var(--c-accent);
+  }
+}
