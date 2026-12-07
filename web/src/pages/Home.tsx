@@ -51,6 +51,7 @@ import {
   UNKNOWN,
 } from '../lib/labels.ts';
 import { useData, useIsAdmin, useSession } from '../state.tsx';
+import { HomeMemories } from './HomeMemories.tsx';
 import { HomeTiles } from './HomeTiles.tsx';
 import { TodayTasks } from './TodayTasks.tsx';
 
@@ -382,6 +383,7 @@ export function HomePage() {
       <TodayTasks now={now} />
       <ChatNote />
       <MediaStrip />
+      <HomeMemories now={now} />
       {isAdmin ? <HouseStatus system={system} /> : null}
     </div>
   );

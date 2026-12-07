@@ -1113,3 +1113,44 @@ h3 {
 .alerts-fold__list .alert {
   box-shadow: none;
 }
+
+/* Home: «В этот день» — a row of square photos that scrolls sideways on phones */
+.memories {
+  display: grid;
+  grid-auto-columns: minmax(6.5rem, 1fr);
+  grid-auto-flow: column;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  padding: 0 0 var(--sp-1);
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.memories::-webkit-scrollbar {
+  display: none;
+}
+
+.memories > li {
+  scroll-snap-align: start;
+}
+
+.memories__item {
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+  transition: transform 180ms var(--ease-out-strong);
+}
+
+.memories__item:active {
+  transform: scale(0.97);
+}
+
+.memories__item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
